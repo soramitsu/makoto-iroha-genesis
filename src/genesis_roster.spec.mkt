@@ -1,0 +1,13 @@
+use payload::Span;
+
+/// Ordered BLS-normal public keys and their original 96-byte proofs from the signed genesis body.
+#[derive(Copy)]
+pub struct Roster {
+    pub header_hash: [u8; 32],
+    pub count: usize,
+    pub keys: [u8; 1488],
+    pub proofs: [u8; 2976],
+}
+/// Open an operator-pinned V1 genesis and verify the unique peer registrations and every proof.
+/// The SHA-256 pin covers the entire original file, including the version and Norito header.
+pub fn read(wire: &[u8], used: usize, expected_sha256: [u8; 32]) -> Option<Roster>;

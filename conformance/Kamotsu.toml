@@ -1,0 +1,14 @@
+[package]
+name = "genesis_roster_probe"
+version = "0.1.0"
+edition = "2027"
+
+[toolchain]
+makoto = "0.1.0"
+
+[dependencies]
+iroha_genesis = { path = ".." }
+hex = { path = "../../hex" }
+
+[capabilities]
+io = true

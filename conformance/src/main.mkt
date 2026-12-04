@@ -1,0 +1,111 @@
+fn nibble(n: u8)
+    uses io
+{
+    match n {
+        10 => {
+            print_str("a");
+        },
+        11 => {
+            print_str("b");
+        },
+        12 => {
+            print_str("c");
+        },
+        13 => {
+            print_str("d");
+        },
+        14 => {
+            print_str("e");
+        },
+        15 => {
+            print_str("f");
+        },
+        _ => {
+            print_uint(n as u64);
+        }
+    }
+}
+fn line(bytes: &[u8])
+    uses io
+{
+    let mut i: usize = 0;
+    while i < bytes.len()
+        decreases bytes.len() - i
+    {
+        nibble(bytes[i] >> 4);
+        nibble(bytes[i] & 15);
+        i += 1;
+    }
+    println();
+}
+fn check(wire: &mut [u8]) -> u8
+    uses io
+{
+    let mut text = [0u8; 64];
+    let mut hash = [0u8; 32];
+    let mut path = [0u8; 1024];
+    let len = os_arg(1, &mut path);
+    let width = os_arg(2, &mut text);
+    let decoded = hex::decode(&text, &mut hash);
+    if len <= 0 || width != 64 || decoded != None {
+        return 64;
+    }
+    let fd = os_open(&path, len as usize, 0);
+    if fd < 0 {
+        return 1;
+    }
+    let mut used: usize = 0;
+    let mut end = false;
+    while used < wire.len() && !end
+        decreases 2 * (wire.len() - used) + if end { 0 } else { 1 }
+    {
+        let left = wire.len() - used;
+        let n = os_read(fd, &mut wire, used, left);
+        if n < 0 || n as usize > wire.len() - used {
+            let closed = os_close(fd);
+            return 1;
+        }
+        if n == 0 {
+            end = true;
+        } else {
+            used += n as usize;
+        }
+    }
+    let mut extra = [0u8; 1];
+    let tail = os_read(fd, &mut extra, 0, 1);
+    let close = os_close(fd);
+    if tail != 0 || close != 0 {
+        return 1;
+    }
+    let seats = match genesis_roster::read(&wire, used, hash) {
+        Some(v) => v,
+        None => {
+            return 2;
+        }
+    };
+    print_uint(seats.count as u64);
+    println();
+    line(&seats.header_hash);
+    let mut i: usize = 0;
+    while i < seats.count
+        decreases seats.count - i
+    {
+        let mut raw = [0u8; 144];
+        let mut j: usize = 0;
+        while j < raw.len()
+            decreases raw.len() - j
+        {
+            raw[j] = if j < 48 { seats.keys[48 * i + j] } else { seats.proofs[96 * i + j - 48] };
+            j += 1;
+        }
+        line(&raw);
+        i += 1;
+    }
+    0
+}
+fn main() -> u8
+    uses io
+{
+    let exit_code = check(&mut scratch_bytes(8388608));
+    exit_code
+}

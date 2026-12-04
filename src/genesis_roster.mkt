@@ -1,0 +1,346 @@
+use compact_record::reader;
+use compact_record::field;
+use compact_record::done;
+use compact_record::count;
+use compact_record::variant;
+use payload::Layout;
+
+fn insert(r: &mut Roster, key: &[u8; 48], pop: &[u8; 96]) -> bool {
+    if r.count >= 31 {
+        return false;
+    }
+    let mut at: usize = 0;
+    let mut selected = false;
+    while at < r.count && !selected
+        decreases 2 * (r.count - at) + if selected { 0 } else { 1 }
+    {
+        let mut i: usize = 0;
+        while i < 48 && r.keys[48 * at + i] == key[i]
+            decreases 48 - i
+        {
+            i += 1;
+        }
+        if i == 48 {
+            return false;
+        }
+        if r.keys[48 * at + i] > key[i] {
+            selected = true;
+        } else {
+            at += 1;
+        }
+    }
+    if !bls_pop::verify(&key, &pop) {
+        return false;
+    }
+    let mut seat = r.count;
+    while seat > at
+        decreases seat - at
+    {
+        let mut i: usize = 0;
+        while i < 96
+            decreases 96 - i
+        {
+            r.proofs[96 * seat + i] = r.proofs[96 * (seat - 1) + i];
+            if i < 48 {
+                r.keys[48 * seat + i] = r.keys[48 * (seat - 1) + i];
+            }
+            i += 1;
+        }
+        seat -= 1;
+    }
+    let mut i: usize = 0;
+    while i < 96
+        decreases 96 - i
+    {
+        r.proofs[96 * at + i] = pop[i];
+        if i < 48 {
+            r.keys[48 * at + i] = key[i];
+        }
+        i += 1;
+    }
+    r.count += 1;
+    true
+}
+
+fn operation(wire: &[u8], op: Span, roster: &mut Roster) -> bool {
+    let mut record = reader(&wire, op);
+    let name = field(&wire, &mut record);
+    let carrier = field(&wire, &mut record);
+    if !done(&record) {
+        return false;
+    }
+    let id = b"\x0eiroha.register";
+    if name.end - name.start != id.len() {
+        return true;
+    }
+    let mut i: usize = 0;
+    while i < id.len()
+        decreases id.len() - i
+    {
+        if wire[name.start + i] != id[i] {
+            return true;
+        }
+        i += 1;
+    }
+    let ty = b"iroha_data_model::isi::register::RegisterBox";
+    let body = match transfer_input::typed_box(&wire, op, &id, &ty) {
+        Some(v) => v,
+        None => {
+            return false;
+        }
+    };
+    let tag = match payload::read_tag(&wire, body.start, body.end, Layout::Compact) {
+        Some(v) => v,
+        None => {
+            return false;
+        }
+    };
+    if tag.value > 6 {
+        return false;
+    }
+    let registered = match variant(&wire, body, tag.value as u32) {
+        Some(v) => v,
+        None => {
+            return false;
+        }
+    };
+    if tag.value != 0 {
+        return true;
+    }
+    let mut values = reader(&wire, registered);
+    let peer = field(&wire, &mut values);
+    let possession = field(&wire, &mut values);
+    if !values.ok {
+        return false;
+    }
+    let mut optional: usize = 0;
+    while values.at < values.end && optional < 2
+        decreases 2 - optional
+    {
+        let s = field(&wire, &mut values);
+        let v = match payload::read_option(&wire, s.start, s.end, Layout::Compact) {
+            Some(value) => value,
+            None => {
+                return false;
+            }
+        };
+        if !values.ok || v.end != s.end || (v.tag == 1 && v.end - v.start != 8) {
+            return false;
+        }
+        optional += 1;
+    }
+    if !done(&values) {
+        return false;
+    }
+    let key = match peer_id::bls_normal_key(&wire, peer.start, peer.end) {
+        Some(v) => v,
+        None => {
+            return false;
+        }
+    };
+    let raw = match payload::read_bytes(&wire, possession.start, possession.end, Layout::Compact) {
+        Some(v) => v,
+        None => {
+            return false;
+        }
+    };
+    if raw.end != possession.end || raw.end - raw.start != 96 {
+        return false;
+    }
+    let mut pop = [0u8; 96];
+    i = 0;
+    while i < 96
+        decreases 96 - i
+    {
+        pop[i] = wire[raw.start + i];
+        i += 1;
+    }
+    insert(&mut roster, &key, &pop)
+}
+
+fn entry(wire: &[u8], row: Span, roster: &mut Roster) -> bool {
+    let tag = match payload::read_tag(&wire, row.start, row.end, Layout::Compact) {
+        Some(v) => v,
+        None => {
+            return false;
+        }
+    };
+    let external = match variant(&wire, row, tag.value as u32) {
+        Some(v) => v,
+        None => {
+            return false;
+        }
+    };
+    if tag.value != 0 {
+        return tag.value == 1 || tag.value == 2 || tag.value == 4;
+    }
+    let mut e = reader(&wire, external);
+    let signature = field(&wire, &mut e);
+    let body = field(&wire, &mut e);
+    let multisig = field(&wire, &mut e);
+    if !done(&e) {
+        return false;
+    }
+    let mut tx = reader(&wire, body);
+    let deployment = field(&wire, &mut tx);
+    let authority = field(&wire, &mut tx);
+    let created = field(&wire, &mut tx);
+    let exec = field(&wire, &mut tx);
+    if !tx.ok {
+        return false;
+    }
+    let kind = match payload::read_tag(&wire, exec.start, exec.end, Layout::Compact) {
+        Some(v) => v,
+        None => {
+            return false;
+        }
+    };
+    let instructions = match variant(&wire, exec, kind.value as u32) {
+        Some(v) => v,
+        None => {
+            return false;
+        }
+    };
+    if kind.value != 0 {
+        return kind.value <= 4;
+    }
+    let mut ops = reader(&wire, instructions);
+    let n = count(&wire, &mut ops);
+    if !ops.ok || n > ops.end - ops.at {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < n
+        decreases n - i
+    {
+        let op = field(&wire, &mut ops);
+        if !ops.ok {
+            return false;
+        }
+        let accepted = operation(&wire, op, &mut roster);
+        if !accepted {
+            return false;
+        }
+        i += 1;
+    }
+    done(&ops)
+}
+
+fn pinned(data: &[u8], used: usize, expected: [u8; 32]) -> bool {
+    if used == data.len() {
+        return sha2::digest(&data) == expected;
+    }
+    let mut hash = sha2::new();
+    let mut chunk = [0u8; 256];
+    let mut at: usize = 0;
+    while used - at >= chunk.len()
+        decreases used - at
+    {
+        let mut i: usize = 0;
+        while i < chunk.len()
+            decreases chunk.len() - i
+        {
+            chunk[i] = data[at + i];
+            i += 1;
+        }
+        sha2::update(&mut hash, &chunk);
+        at += chunk.len();
+    }
+    while at < used
+        decreases used - at
+    {
+        let b = [data[at]];
+        sha2::update(&mut hash, &b);
+        at += 1;
+    }
+    sha2::finalize(&hash) == expected
+}
+
+pub fn read(wire: &[u8], used: usize, expected_sha256: [u8; 32]) -> Option<Roster> {
+    if used > wire.len() || used < 41 || used > 8388608 || !pinned(&wire, used, expected_sha256) {
+        return None;
+    }
+    let block = match compact_record::signed_block(&wire, used) {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let mut outer = reader(&wire, block);
+    let signatures = field(&wire, &mut outer);
+    let body = field(&wire, &mut outer);
+    let execution = field(&wire, &mut outer);
+    let certificate = field(&wire, &mut outer);
+    if !done(&outer) {
+        return None;
+    }
+    let mut root = reader(&wire, body);
+    let header = field(&wire, &mut root);
+    let inputs = field(&wire, &mut root);
+    if !root.ok || header.end - header.start > 512 {
+        return None;
+    }
+    let mut bytes = [0u8; 512];
+    let mut j: usize = 0;
+    while j < header.end - header.start
+        decreases header.end - header.start - j
+    {
+        bytes[j] = wire[header.start + j];
+        j += 1;
+    }
+    let identity = match block_header::decode(&bytes, j) {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let mut hdr = reader(&wire, header);
+    let height = field(&wire, &mut hdr);
+    let parent = field(&wire, &mut hdr);
+    if !root.ok
+        || !hdr.ok
+        || compact_record::word(&wire, height, 8) != Some(1u64)
+        || parent.end - parent.start != 1
+        || wire[parent.start] != 0 {
+        return None;
+    }
+    let mut rows = reader(&wire, inputs);
+    let n = count(&wire, &mut rows);
+    if !rows.ok || n > rows.end - rows.at {
+        return None;
+    }
+    let mut roster = Roster {
+        header_hash: identity.hash,
+        count: 0,
+        keys: [0u8; 1488],
+        proofs: [0u8; 2976],
+    };
+    let mut i: usize = 0;
+    while i < n
+        decreases n - i
+    {
+        let row = field(&wire, &mut rows);
+        if !rows.ok {
+            return None;
+        }
+        let accepted = entry(&wire, row, &mut roster);
+        if !accepted {
+            return None;
+        }
+        i += 1;
+    }
+    if !done(&rows) || !sumeragi::global_size(roster.count) {
+        return None;
+    }
+    Some(roster)
+}
+
+#[test]
+fn refuses_truncated_and_unpinned_genesis() {
+    let zero = [0u8; 64];
+    let missing = read(&zero, 0, [0u8; 32]);
+    let wrong = read(&zero, 63, [0u8; 32]);
+    let invalid = read(&zero, 64, sha2::digest(&zero));
+    let mismatch = missing == None && wrong == None && invalid == None;
+    assert mismatch;
+}

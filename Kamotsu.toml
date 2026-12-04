@@ -1,0 +1,18 @@
+[package]
+name = "iroha_genesis"
+version = "0.1.0"
+edition = "2027"
+
+[toolchain]
+makoto = "0.1.0"
+
+[library]
+modules = ["genesis_roster"]
+
+[dependencies]
+norito = { path = "../norito" }
+sha2 = { path = "../sha2" }
+iroha_data_model = { path = "../iroha_data_model" }
+iroha_model_base = { path = "../iroha_model_base" }
+iroha_crypto = { path = "../iroha_crypto" }
+iroha_sumeragi = { path = "../iroha_sumeragi" }
