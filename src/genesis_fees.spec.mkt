@@ -1,0 +1,31 @@
+use payload::Span;
+/// Exact original JSON, complete compact RootFeePolicy payload (after its 40-byte
+/// header), and number of fully decoded successful-claim exemptions.
+#[derive(Copy)]
+pub struct Projection {
+    pub original: Span,
+    pub payload: Span,
+    pub exemptions: usize,
+}
+/// Authenticate the independently pinned Global original, its issuer, roster and
+/// initial epoch, then return the sole root_fees_v1 custom value. No account or
+/// monetary-policy interpretation is implied by this structural projection.
+pub fn original(
+    wire: &[u8],
+    used: usize,
+    original_sha256: [u8; 32],
+    issuer: [u8; 32],
+) -> Option<Span>;
+/// Recover all eight typed fields and emit the complete compact canonical frame.
+/// Supports single Ed25519 accounts in the selected I105 address-network policy.
+pub fn global(
+    wire: &[u8],
+    used: usize,
+    original_sha256: [u8; 32],
+    issuer: [u8; 32],
+    discriminant: u16,
+    out: &mut [u8],
+) -> Option<Projection>;
+/// Encode the canonical fee JSON value separately from its signed origin. Only a
+/// successful global() binds this projection to its authenticated genesis owner.
+pub fn policy(wire: &[u8], json: Span, discriminant: u16, out: &mut [u8]) -> Option<Projection>;

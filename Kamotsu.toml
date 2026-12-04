@@ -7,9 +7,11 @@ edition = "2027"
 makoto = "0.1.0"
 
 [library]
-modules = ["genesis_epoch", "genesis_roster"]
+modules = ["genesis_fees", "genesis_epoch", "genesis_roster"]
 
 [dependencies]
+iroha_primitives = { path = "../iroha_primitives" }
+curve25519_dalek = { path = "../curve25519_dalek" }
 blake2 = { path = "../blake2" }
 ed25519_dalek = { path = "../ed25519_dalek" }
 norito = { path = "../norito" }

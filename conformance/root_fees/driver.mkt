@@ -1,0 +1,132 @@
+fn load(arg: usize, out: &mut [u8]) -> Option<usize>
+    uses io
+{
+    let mut path = [0u8; 1024];
+    let n = os_arg(arg, &mut path);
+    if n <= 0 || n as usize > path.len() {
+        return None;
+    }
+    let fd = os_open(&path, n as usize, 0);
+    if fd < 0 {
+        return None;
+    }
+    let mut at: usize = 0;
+    let mut eof = false;
+    let mut ok = true;
+    while at < out.len() && !eof
+        decreases out.len() - at
+    {
+        let available = out.len() - at;
+        let got = os_read(fd, &mut out, at, available);
+        if got <= 0 {
+            eof = true;
+            ok = got == 0;
+        } else {
+            at += got as usize;
+        }
+    }
+    let mut final_byte = [0u8; 1];
+    let end = os_read(fd, &mut final_byte, 0, 1);
+    let closed = os_close(fd);
+    if ok && end == 0 && closed == 0 { Some(at) } else { None }
+}
+
+fn hash(data: &[u8], at: usize) -> [u8; 32] {
+    let mut h = [0u8; 32];
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        h[i] = data[at + i];
+        i += 1;
+    }
+    h
+}
+
+fn emit(data: &[u8], span: payload::Span)
+    uses io
+{
+    let mut i = span.start;
+    while i < span.end
+        decreases span.end - i
+    {
+        print_uint(data[i] as u64);
+        println();
+        i += 1;
+    }
+}
+fn check(wire: &mut [u8], out: &mut [u8]) -> u8
+    uses io
+{
+    let loaded = load(1, &mut wire);
+    let used = match loaded {
+        Some(v) => v,
+        None => {
+            return 2;
+        }
+    };
+    let mut trust = [0u8; 64];
+    let n = load(2, &mut trust);
+    if n != Some(64usize) {
+        return 2;
+    }
+    let original = hash(&trust, 0);
+    let issuer = hash(&trust, 32);
+    let mut mode = [0u8; 2];
+    let m = os_arg(3, &mut mode);
+    if m != 1 {
+        return 2;
+    }
+    if mode[0] == 48 {
+        let select = match genesis_fees::original(&wire, used, original, issuer) {
+            Some(v) => v,
+            None => {
+                return 2;
+            }
+        };
+        if select.end > used {
+            return 3;
+        }
+        emit(&wire, select);
+        return 0;
+    }
+    if mode[0] == 51 {
+        let mut short = [0u8; 40];
+        let value = genesis_fees::global(&wire, used, original, issuer, 753, &mut short);
+        if value != None {
+            return 4;
+        }
+        return 2;
+    }
+    if mode[0] == 52 {
+        let value = genesis_fees::global(&wire, used, original, issuer, 754, &mut out);
+        if value != None {
+            return 4;
+        }
+        return 2;
+    }
+    if mode[0] != 49 && mode[0] != 50 {
+        return 4;
+    }
+    let result_value = if mode[0] == 49 {
+        let x = genesis_fees::global(&wire, used, original, issuer, 753, &mut out);
+        x
+    } else {
+        let x = genesis_fees::policy(&wire, payload::Span { start: 0, end: used }, 753, &mut out);
+        x
+    };
+    let projection = match result_value {
+        Some(v) => v,
+        None => {
+            return 2;
+        }
+    };
+    emit(&out, payload::Span { start: 0, end: projection.payload.end });
+    0
+}
+fn main() -> u8
+    uses io
+{
+    let status = check(&mut scratch_bytes(8388608), &mut scratch_bytes(8388608));
+    status
+}

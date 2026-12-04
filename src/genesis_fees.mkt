@@ -1,0 +1,373 @@
+use payload::Layout;
+use quantity::Quantity;
+use encoder::Writer;
+#[derive(Copy)]
+struct Cursor {
+    at: usize,
+    end: usize,
+}
+fn take(d: &[u8], r: &mut Cursor, expected: &[u8]) -> bool {
+    if r.at > r.end || expected.len() > r.end - r.at {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < expected.len()
+        decreases expected.len() - i
+    {
+        if d[r.at + i] != expected[i] {
+            return false;
+        }
+        i += 1;
+    }
+    r.at += expected.len();
+    true
+}
+fn string(d: &[u8], r: &mut Cursor) -> Option<Span> {
+    if r.at >= r.end || d[r.at] != 34 {
+        return None;
+    }
+    r.at += 1;
+    let start = r.at;
+    while r.at < r.end && d[r.at] != 34
+        decreases r.end - r.at
+    {
+        // Every supported scalar has a canonical unescaped representation.
+        if d[r.at] < 32 || d[r.at] == 92 {
+            return None;
+        }
+        r.at += 1;
+    }
+    if r.at == r.end {
+        return None;
+    }
+    let end = r.at;
+    r.at += 1;
+    Some(Span { start: start, end: end })
+}
+fn money(d: &[u8], r: &mut Cursor, key: &[u8]) -> Option<Quantity> {
+    let ok = take(&d, &mut r, &key);
+    if !ok {
+        return None;
+    }
+    let text = string(&d, &mut r);
+    match text {
+        Some(s) => quantity::parse_decimal(&d, s.start, s.end),
+        None => None,
+    }
+}
+fn account(d: &[u8], r: &mut Cursor, network: u16) -> Option<[u8; 32]> {
+    let read = string(&d, &mut r);
+    let s = match read {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let key = match i105_account::ed25519_key(&d, s.start, s.end, network) {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    if !edwards::is_prime_order_key(&key) {
+        return None;
+    }
+    Some(key)
+}
+fn before(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        if a[i] != b[i] {
+            return a[i] < b[i];
+        }
+        i += 1;
+    }
+    false
+}
+#[derive(Copy)]
+struct Fields {
+    asset: [u8; 16],
+    sink: [u8; 32],
+    custody: [u8; 32],
+    exempt: Span,
+    count: usize,
+    base: Quantity,
+    per_byte: Quantity,
+    per_instruction: Quantity,
+    per_gas: Quantity,
+}
+fn fields(d: &[u8], json: Span, network: u16) -> Option<Fields> {
+    if json.start > json.end || json.end > d.len() {
+        return None;
+    }
+    let mut r = Cursor { at: json.start, end: json.end };
+    let base_key = b"{\"base_fee\":";
+    let b = money(&d, &mut r, &base_key);
+    let base = match b {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let asset_key = b",\"fee_asset_id\":";
+    let ok = take(&d, &mut r, &asset_key);
+    if !ok {
+        return None;
+    }
+    let a = string(&d, &mut r);
+    let aspan = match a {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let asset = match asset_literal::definition(&d, aspan) {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let sink_key = b",\"fee_sink_account_id\":";
+    let ok2 = take(&d, &mut r, &sink_key);
+    if !ok2 {
+        return None;
+    }
+    let sk = account(&d, &mut r, network);
+    let sink = match sk {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let byte_key = b",\"per_byte_fee\":";
+    let bb = money(&d, &mut r, &byte_key);
+    let per_byte = match bb {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let gas_key = b",\"per_gas_unit_fee\":";
+    let gg = money(&d, &mut r, &gas_key);
+    let per_gas = match gg {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let isi_key = b",\"per_instruction_fee\":";
+    let ii = money(&d, &mut r, &isi_key);
+    let per_instruction = match ii {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let custody_key = b",\"sponsor_vault_custody_account_id\":";
+    let ok3 = take(&d, &mut r, &custody_key);
+    if !ok3 {
+        return None;
+    }
+    let ck = account(&d, &mut r, network);
+    let custody = match ck {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let ex_key = b",\"successful_claim_fee_exempt_authorities\":[";
+    let ok4 = take(&d, &mut r, &ex_key);
+    if !ok4 {
+        return None;
+    }
+    let start = r.at;
+    let mut n: usize = 0;
+    let mut prior = [0u8; 32];
+    while r.at < r.end && d[r.at] != 93
+        decreases r.end - r.at
+    {
+        if n != 0 {
+            if d[r.at] != 44 {
+                return None;
+            }
+            r.at += 1;
+        }
+        let next = account(&d, &mut r, network);
+        let value = match next {
+            Some(v) => v,
+            None => {
+                return None;
+            }
+        };
+        if n != 0 && !before(&prior, &value) {
+            return None;
+        }
+        prior = value;
+        n += 1;
+    }
+    let end = r.at;
+    let close = b"]}";
+    let complete = take(&d, &mut r, &close);
+    if !complete || r.at != r.end {
+        return None;
+    }
+    Some(Fields {
+        asset: asset,
+        sink: sink,
+        custody: custody,
+        exempt: Span { start: start, end: end },
+        count: n,
+        base: base,
+        per_byte: per_byte,
+        per_gas: per_gas,
+        per_instruction: per_instruction,
+    })
+}
+fn write_account(w: &mut Writer, out: &mut [u8], key: &[u8; 32]) -> bool {
+    let mut buf = [0u8; 79];
+    let encoded = peer_id::write_ed25519(&mut buf, 4, &key);
+    if encoded != Some(79usize) {
+        return false;
+    }
+    encoder::write_field(&mut w, &mut out, &buf);
+    true
+}
+fn write_quantity(w: &mut Writer, out: &mut [u8], q: Quantity) -> bool {
+    let mut bytes = [0u8; 75];
+    let encoded = quantity::write_bare(q, &mut bytes);
+    let n = match encoded {
+        Some(v) => v,
+        None => {
+            return false;
+        }
+    };
+    encoder::write_length(&mut w, &mut out, n as u64);
+    let mut i: usize = 0;
+    while i < n
+        decreases n - i
+    {
+        encoder::write_word(&mut w, &mut out, 1, bytes[i] as u64);
+        i += 1;
+    }
+    true
+}
+pub fn policy(wire: &[u8], json: Span, discriminant: u16, out: &mut [u8]) -> Option<Projection> {
+    let f = match fields(&wire, json, discriminant) {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let schema = b"\xe6\xa8\x95\x65\x8a\x98\x20\x72\x0c\x2d\xc9\x8b\x1d\x3e\x5d\x75";
+    let mut w = encoder::start(Layout::Compact, 1);
+    encoder::write_length(&mut w, &mut out, 32);
+    encoder::write_array(&mut w, &mut out, &f.asset);
+    let sink = write_account(&mut w, &mut out, &f.sink);
+    let custody = write_account(&mut w, &mut out, &f.custody);
+    if !sink || !custody {
+        return None;
+    }
+    if f.count > (usize::MAX - 8) / 80 {
+        return None;
+    }
+    encoder::write_length(&mut w, &mut out, (8 + 80 * f.count) as u64);
+    encoder::write_count(&mut w, &mut out, f.count as u64);
+    let mut r = Cursor { at: f.exempt.start, end: f.exempt.end };
+    let mut i: usize = 0;
+    while i < f.count
+        decreases f.count - i
+    {
+        if i != 0 {
+            r.at += 1;
+        }
+        let v = account(&wire, &mut r, discriminant);
+        let k = match v {
+            Some(a) => a,
+            None => {
+                return None;
+            }
+        };
+        let ok = write_account(&mut w, &mut out, &k);
+        if !ok {
+            return None;
+        }
+        i += 1;
+    }
+    let b = write_quantity(&mut w, &mut out, f.base);
+    let p = write_quantity(&mut w, &mut out, f.per_byte);
+    let t = write_quantity(&mut w, &mut out, f.per_instruction);
+    let g = write_quantity(&mut w, &mut out, f.per_gas);
+    if !b || !p || !t || !g {
+        return None;
+    }
+    let done = encoder::seal(&w, &mut out, &schema);
+    let size = match done {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    Some(Projection { original: json, payload: Span { start: 40, end: size }, exemptions: f.count })
+}
+pub fn original(
+    wire: &[u8],
+    used: usize,
+    original_sha256: [u8; 32],
+    issuer: [u8; 32],
+) -> Option<Span> {
+    let roster = match genesis_roster::read_issued(&wire, used, original_sha256, issuer) {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let initial = match genesis_consensus::initial(&wire, used) {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let epoch = genesis_epoch::global(&roster, &initial);
+    if epoch == None {
+        return None;
+    }
+    genesis_consensus::root_fee_json(&wire, used)
+}
+pub fn global(
+    wire: &[u8],
+    used: usize,
+    original_sha256: [u8; 32],
+    issuer: [u8; 32],
+    discriminant: u16,
+    out: &mut [u8],
+) -> Option<Projection> {
+    let source = match original(&wire, used, original_sha256, issuer) {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let encoded = policy(&wire, source, discriminant, &mut out);
+    encoded
+}
+
+#[test]
+fn bare_policy_reads_only_the_selected_canonical_text() {
+    let text = b"{\"base_fee\":\"0\"}";
+    let mut out = [0u8; 288];
+    let missing = policy(&text, Span { start: 0, end: text.len() }, 753, &mut out);
+    let past_end = policy(&text, Span { start: 1, end: text.len() + 1 }, 753, &mut out);
+    let reversed = policy(&text, Span { start: 2, end: 1 }, 753, &mut out);
+    assert missing == None && past_end == None && reversed == None;
+}
+
+#[test]
+fn authenticated_fee_readers_require_a_complete_genesis() {
+    let wire = [0u8; 2];
+    let mut out = [0u8; 288];
+    let span = original(&wire, wire.len(), [0u8; 32], [0u8; 32]);
+    let frame = global(&wire, wire.len(), [0u8; 32], [0u8; 32], 753, &mut out);
+    assert span == None && frame == None;
+}
