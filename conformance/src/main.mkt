@@ -77,7 +77,18 @@ fn check(wire: &mut [u8]) -> u8
     if tail != 0 || close != 0 {
         return 1;
     }
-    let seats = match genesis_roster::read(&wire, used, hash) {
+    let mut signer_text = [0u8; 64];
+    let signer_len = os_arg(3, &mut signer_text);
+    let seats = match if signer_len == -2 {
+        genesis_roster::read(&wire, used, hash)
+    } else {
+        let mut signer = [0u8; 32];
+        let decoded = hex::decode(&signer_text, &mut signer);
+        if signer_len != 64 || decoded != None {
+            return 64;
+        }
+        genesis_roster::read_issued(&wire, used, hash, signer)
+    } {
         Some(v) => v,
         None => {
             return 2;

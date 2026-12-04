@@ -10,6 +10,7 @@ makoto = "0.1.0"
 modules = ["genesis_roster"]
 
 [dependencies]
+ed25519_dalek = { path = "../ed25519_dalek" }
 norito = { path = "../norito" }
 sha2 = { path = "../sha2" }
 iroha_data_model = { path = "../iroha_data_model" }

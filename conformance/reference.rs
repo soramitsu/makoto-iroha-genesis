@@ -3,9 +3,42 @@ use iroha_data_model::block::decode_framed_signed_block;
 use iroha_genesis::{init_instruction_registry, signed_genesis_validator_pops};
 use std::{env, fs, process::ExitCode};
 
-fn run(path: std::ffi::OsString) -> Option<()> {
+fn run(path: std::ffi::OsString, issuer: Option<std::ffi::OsString>) -> Option<()> {
     let bytes = fs::read(path).ok()?;
     let block = decode_framed_signed_block(&bytes).ok()?;
+    if let Some(issuer) = issuer {
+        use iroha_crypto::{Algorithm, PublicKey};
+        use iroha_data_model::transaction::{TransactionDomain, TransactionEntrypoint};
+        let signer =
+            PublicKey::from_bytes(Algorithm::Ed25519, &hex::decode(issuer.to_str()?).ok()?).ok()?;
+        let mut signatures = block.signatures();
+        let one = signatures.next()?;
+        if !block.header().is_genesis()
+            || block.commit_certificate().is_some()
+            || one.index() != 0
+            || signatures.next().is_some()
+            || one.signature().verify_hash(&signer, block.hash()).is_err()
+            || block.external_entrypoint_count() == 0
+        {
+            return None;
+        }
+        let mut tree = iroha_crypto::MerkleTree::default();
+        for e in block.network_entrypoints() {
+            let TransactionEntrypoint::External(tx) = e else {
+                return None;
+            };
+            tree.add(tx.hash_as_entrypoint());
+            if tx.authority().try_signatory() != Some(&signer)
+                || tx.domain() != &TransactionDomain::Genesis
+                || tx.verify_signature().is_err()
+            {
+                return None;
+            }
+        }
+        if tree.root() != block.header().merkle_root() {
+            return None;
+        }
+    }
     let roster = signed_genesis_validator_pops(&block).ok()?;
     println!("{}", roster.len());
     println!("{}", hex::encode(block.hash().as_ref()));
@@ -27,6 +60,7 @@ fn fixtures(dir: &std::path::Path) {
     use iroha_model_base::peer::PeerId;
     std::fs::create_dir(dir).unwrap();
     let signer = KeyPair::from_seed(vec![195; 32], Algorithm::Ed25519);
+    let other = KeyPair::from_seed(vec![196; 32], Algorithm::Ed25519);
     let members: Vec<_> = (0..32u8)
         .map(|i| {
             let key = KeyPair::from_seed(vec![i + 1; 32], Algorithm::BlsNormal);
@@ -40,6 +74,11 @@ fn fixtures(dir: &std::path::Path) {
         ("zero", 0),
         ("three", 3),
         ("four", 4),
+        ("foreign-header", 4),
+        ("wrong-slot", 4),
+        ("mixed-issuers", 4),
+        ("ordinary-domain", 4),
+        ("extra-header-signature", 4),
         ("five", 5),
         ("seven", 7),
         ("ten", 10),
@@ -68,16 +107,40 @@ fn fixtures(dir: &std::path::Path) {
         }
         let header = BlockHeader::new(1.try_into().unwrap(), None, None, 1000, 0);
         let mut block = BlockBuilder::new(header);
-        for group in records.rchunks(2) {
-            let mut tx = TransactionBuilder::new_genesis(
-                AccountId::new(signer.public_key().clone()),
-                FeePaymentIntent::authority(Vec::new(), None),
-            )
-            .with_instructions(group.iter().rev().cloned().map(RegisterBox::Peer));
+        for (index, group) in records.rchunks(2).enumerate() {
+            let user = if name == "mixed-issuers" && index == 1 {
+                &other
+            } else {
+                &signer
+            };
+            let account = AccountId::new(user.public_key().clone());
+            let fee = FeePaymentIntent::authority(Vec::new(), None);
+            let builder = if name == "ordinary-domain" {
+                use iroha_crypto::{Hash, HashOf};
+                let h = HashOf::<BlockHeader>::from_untyped_unchecked(Hash::prehashed([7; 32]));
+                TransactionBuilder::new(
+                    iroha_data_model::NetworkId::from_genesis_hash(h),
+                    account,
+                    fee,
+                )
+            } else {
+                TransactionBuilder::new_genesis(account, fee)
+            };
+            let mut tx =
+                builder.with_instructions(group.iter().rev().cloned().map(RegisterBox::Peer));
             tx.set_creation_time(std::time::Duration::from_millis(500));
-            block.push_transaction(tx.sign(signer.private_key()));
+            block.push_transaction(tx.sign(user.private_key()));
         }
-        let block = block.build_with_signature(0, signer.private_key());
+        let block_key = if name == "foreign-header" {
+            &other
+        } else {
+            &signer
+        };
+        let mut block =
+            block.build_with_signature(u64::from(name == "wrong-slot"), block_key.private_key());
+        if name == "extra-header-signature" {
+            block.sign(other.private_key(), 1);
+        }
         std::fs::write(
             dir.join(format!("{name}.nrt")),
             block.encode_wire().unwrap(),
@@ -88,12 +151,25 @@ fn fixtures(dir: &std::path::Path) {
 
 fn main() -> ExitCode {
     init_instruction_registry();
+    if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--fixture-issuer")) {
+        let bytes = fs::read(env::args_os().nth(2).unwrap()).unwrap();
+        let block = decode_framed_signed_block(&bytes).unwrap();
+        let txn = block
+            .external_transactions()
+            .next()
+            .expect("fixture contains a transaction");
+        println!(
+            "{}",
+            hex::encode(txn.authority().try_signatory().unwrap().to_bytes().1)
+        );
+        return ExitCode::SUCCESS;
+    }
     if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--fixtures")) {
         fixtures(std::path::Path::new(&env::args_os().nth(2).unwrap()));
         return ExitCode::SUCCESS;
     }
     env::args_os()
         .nth(1)
-        .and_then(run)
+        .and_then(|path| run(path, env::args_os().nth(2)))
         .map_or(ExitCode::from(2), |_| ExitCode::SUCCESS)
 }

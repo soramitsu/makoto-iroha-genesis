@@ -9,6 +9,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 VALID = {"four": 4, "seven": 7, "ten": 10, "thirty-one": 31, "timed-members": 4}
+UNAUTHORIZED = {"foreign-header", "wrong-slot", "mixed-issuers", "ordinary-domain", "extra-header-signature"}
 INVALID = {"zero", "three", "five", "thirty-two", "duplicate",
            "unrelated-pop", "invalid-key-type", "truncated-pop"}
 
@@ -62,6 +63,16 @@ def compare(rust, peer, path, expect):
     print(f"{path.name}: identical header and all {count} key/PoP pairs, foreign digest refused")
 
 
+def check_issuer(rust, peer, path, key, expected):
+    pin = hashlib.sha256(path.read_bytes()).hexdigest()
+    ref = run([rust, path, key])
+    actual = run([peer, path, pin, key])
+    if (actual.returncode, actual.stdout) != (ref.returncode, ref.stdout):
+        raise ValueError(f"issuer comparison differs at {path.name}: {actual.returncode}, {ref.returncode}")
+    if expected != (actual.returncode == 0) or (not expected and actual.stdout):
+        raise ValueError(f"unexpected issuer decision at {path.name}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--iroha", type=Path, required=True)
@@ -76,11 +87,18 @@ def main():
         rust = args.rust_reference.resolve() if args.rust_reference else rust_reference(args.iroha.resolve(), tmp/"rust")
         cases = tmp / "cases"
         subprocess.run([rust, "--fixtures", cases], check=True)
-        assert {f.stem for f in cases.iterdir()} == set(VALID) | INVALID
+        assert {f.stem for f in cases.iterdir()} == set(VALID) | INVALID | UNAUTHORIZED
+        public = run([rust, "--fixture-issuer", cases/"four.nrt"]).stdout.decode().strip()
+        assert len(public) == 64
         for path in sorted(cases.iterdir()):
-            compare(rust, peer, path, VALID.get(path.stem, 0))
+            compare(rust, peer, path, 4 if path.stem in UNAUTHORIZED else VALID.get(path.stem, 0))
+            check_issuer(rust, peer, path, public, path.stem in VALID)
         for path in args.real_genesis:
             compare(rust, peer, path, None)
+            issuer = run([rust, "--fixture-issuer", path]).stdout.decode().strip()
+            assert len(issuer) == 64
+            check_issuer(rust, peer, path, issuer, True)
+            check_issuer(rust, peer, path, "00"*32, False)
         canonical = (cases / "four.nrt").read_bytes()
         for name, data in (("truncated", canonical[:-1]), ("extra", canonical + b"x"),
                            ("changed-version", bytes([255]) + canonical[1:]),
@@ -88,7 +106,32 @@ def main():
             path = tmp / (name + ".nrt")
             path.write_bytes(data)
             compare(rust, peer, path, 0)
-    print(f"{len(VALID)} accepted and {len(INVALID)+4} refused stock fixtures, plus {len(args.real_genesis)} original genesis files.")
+        original = cases / "four.nrt"
+        expected = run([rust, original, public])
+        assert expected.returncode == 0
+        data = bytearray(original.read_bytes())
+        # A new canonical outer CRC makes the changed header signature structurally readable.
+        body = len(data) - int.from_bytes(data[24:32], "little")
+        assert body >= 41
+        field_at = body + 1
+        assert int.from_bytes(data[field_at:field_at+8], "little") == 1
+        data[field_at+8+1+9+1+8] ^= 1
+        data[32:40] = crc64(data[body:]).to_bytes(8, "little")
+        resigned = tmp / "altered-header-signature.nrt"
+        resigned.write_bytes(data)
+        compare(rust, peer, resigned, 4)
+        check_issuer(rust, peer, resigned, public, False)
+    print(f"{len(VALID)+len(UNAUTHORIZED)} accepted and {len(INVALID)+4} refused stock roster fixtures, plus {len(args.real_genesis)} original genesis files.")
+    print("Pinned-issuer verification matched Rust for every roster fixture, five unauthorized signature/domain cases and an altered header signature.")
+
+
+def crc64(data):
+    value = (1 << 64) - 1
+    for byte in data:
+        value ^= byte
+        for _ in range(8):
+            value = (value >> 1) ^ (0xc96c5795d7870f42 if value & 1 else 0)
+    return value ^ ((1 << 64) - 1)
 
 
 if __name__ == "__main__":

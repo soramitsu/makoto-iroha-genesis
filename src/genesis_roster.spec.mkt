@@ -11,3 +11,12 @@ pub struct Roster {
 /// Open an operator-pinned V1 genesis and verify the unique peer registrations and every proof.
 /// The SHA-256 pin covers the entire original file, including the version and Norito header.
 pub fn read(wire: &[u8], used: usize, expected_sha256: [u8; 32]) -> Option<Roster>;
+
+/// Also authenticate the sole index-zero block signature, all sole-authority genesis-domain
+/// transactions, and their ordered Merkle commitment under an independent Ed25519 signer.
+pub fn read_issued(
+    wire: &[u8],
+    used: usize,
+    expected_sha256: [u8; 32],
+    signer: [u8; 32],
+) -> Option<Roster>;

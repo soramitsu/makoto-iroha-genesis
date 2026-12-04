@@ -1,3 +1,4 @@
+use signed_payload::Deployment;
 use compact_record::reader;
 use compact_record::field;
 use compact_record::done;
@@ -158,7 +159,7 @@ fn operation(wire: &[u8], op: Span, roster: &mut Roster) -> bool {
     insert(&mut roster, &key, &pop)
 }
 
-fn entry(wire: &[u8], row: Span, roster: &mut Roster) -> bool {
+fn entry(wire: &[u8], row: Span, roster: &mut Roster, issuer: Option<[u8; 32]>) -> bool {
     let tag = match payload::read_tag(&wire, row.start, row.end, Layout::Compact) {
         Some(v) => v,
         None => {
@@ -172,7 +173,7 @@ fn entry(wire: &[u8], row: Span, roster: &mut Roster) -> bool {
         }
     };
     if tag.value != 0 {
-        return tag.value == 1 || tag.value == 2 || tag.value == 4;
+        return issuer == None && (tag.value == 1 || tag.value == 2 || tag.value == 4);
     }
     let mut e = reader(&wire, external);
     let signature = field(&wire, &mut e);
@@ -188,6 +189,14 @@ fn entry(wire: &[u8], row: Span, roster: &mut Roster) -> bool {
     let exec = field(&wire, &mut tx);
     if !tx.ok {
         return false;
+    }
+    match issuer {
+        Some(signer) => {
+            if account_id::ed25519_key_at(&wire, authority.start, authority.end) != Some(signer) {
+                return false;
+            }
+        },
+        None => {}
     }
     let kind = match payload::read_tag(&wire, exec.start, exec.end, Layout::Compact) {
         Some(v) => v,
@@ -256,7 +265,66 @@ fn pinned(data: &[u8], used: usize, expected: [u8; 32]) -> bool {
     sha2::finalize(&hash) == expected
 }
 
-pub fn read(wire: &[u8], used: usize, expected_sha256: [u8; 32]) -> Option<Roster> {
+fn signed_header(wire: &[u8], sigs: Span, key: &[u8; 32], identity: &[u8; 32]) -> bool {
+    let mut seq = reader(&wire, sigs);
+    let n = count(&wire, &mut seq);
+    if !seq.ok || n != 1 {
+        return false;
+    }
+    let sig = field(&wire, &mut seq);
+    if !done(&seq) {
+        return false;
+    }
+    let mut wrapped = reader(&wire, sig);
+    let seat = field(&wire, &mut wrapped);
+    let value = field(&wire, &mut wrapped);
+    if !done(&wrapped) || compact_record::word(&wire, seat, 8) != Some(0u64) {
+        return false;
+    }
+    let raw = match payload::read_bytes(&wire, value.start, value.end, Layout::Compact) {
+        Some(v) => v,
+        None => {
+            return false;
+        }
+    };
+    if raw.end != value.end || raw.end - raw.start != 64 {
+        return false;
+    }
+    let mut bytes = [0u8; 64];
+    let mut i: usize = 0;
+    while i < bytes.len()
+        decreases bytes.len() - i
+    {
+        bytes[i] = wire[raw.start + i];
+        i += 1;
+    }
+    ed25519_dalek::verify_prime_order(&key, &bytes, &identity)
+}
+
+fn signed_entries(wire: &[u8], inputs: Span, root: [u8; 32]) -> bool {
+    if root == [0u8; 32] {
+        return false;
+    }
+    let mut entries = block_entries::start(Deployment { genesis: true, network: [0u8; 32] });
+    let mut at = inputs.start;
+    while at < inputs.end
+        decreases inputs.end - at
+    {
+        let accepted = block_entries::push(&mut entries, wire[at]);
+        if !accepted {
+            return false;
+        }
+        at += 1;
+    }
+    block_entries::matches_root(&entries, Some(root))
+}
+
+fn inspect(
+    wire: &[u8],
+    used: usize,
+    expected_sha256: [u8; 32],
+    issuer: Option<[u8; 32]>,
+) -> Option<Roster> {
     if used > wire.len() || used < 41 || used > 8388608 || !pinned(&wire, used, expected_sha256) {
         return None;
     }
@@ -304,6 +372,17 @@ pub fn read(wire: &[u8], used: usize, expected_sha256: [u8; 32]) -> Option<Roste
         || wire[parent.start] != 0 {
         return None;
     }
+    match issuer {
+        Some(key) => {
+            if certificate.end - certificate.start != 1
+                || wire[certificate.start] != 0
+                || !signed_header(&wire, signatures, &key, &identity.hash)
+                || !signed_entries(&wire, inputs, identity.entry_root) {
+                return None;
+            }
+        },
+        None => {}
+    }
     let mut rows = reader(&wire, inputs);
     let n = count(&wire, &mut rows);
     if !rows.ok || n > rows.end - rows.at {
@@ -323,7 +402,7 @@ pub fn read(wire: &[u8], used: usize, expected_sha256: [u8; 32]) -> Option<Roste
         if !rows.ok {
             return None;
         }
-        let accepted = entry(&wire, row, &mut roster);
+        let accepted = entry(&wire, row, &mut roster, issuer);
         if !accepted {
             return None;
         }
@@ -333,6 +412,19 @@ pub fn read(wire: &[u8], used: usize, expected_sha256: [u8; 32]) -> Option<Roste
         return None;
     }
     Some(roster)
+}
+
+pub fn read(wire: &[u8], used: usize, expected_sha256: [u8; 32]) -> Option<Roster> {
+    inspect(&wire, used, expected_sha256, None)
+}
+
+pub fn read_issued(
+    wire: &[u8],
+    used: usize,
+    expected_sha256: [u8; 32],
+    signer: [u8; 32],
+) -> Option<Roster> {
+    inspect(&wire, used, expected_sha256, Some(signer))
 }
 
 #[test]
