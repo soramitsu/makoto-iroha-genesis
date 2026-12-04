@@ -17,3 +17,14 @@ pub struct GlobalEpoch {
 /// Reconstruct the initial Global signing context using the roster and the policy
 /// decoded from the same operator-pinned signed genesis original.
 pub fn global(roster: &Roster, policy: &genesis_consensus::Initial) -> Option<GlobalEpoch>;
+
+/// Location of the bare epoch in the caller's canonical signed-context frame.
+#[derive(Copy)]
+pub struct EncodedGlobal {
+    pub payload: payload::Span,
+    pub last_height: u64,
+}
+/// Write the canonical Global generation-zero frame into a caller-owned buffer.
+/// Eight KiB suffices for every supported committee. Use only a successful result.
+/// The original bare context occupies payload.start..payload.end in the same buffer.
+pub fn encode_global(roster: &Roster, policy: &genesis_consensus::Initial, out: &mut [u8]) -> Option<EncodedGlobal>;

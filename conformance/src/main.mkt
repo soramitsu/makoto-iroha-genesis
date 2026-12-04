@@ -98,10 +98,29 @@ fn check(wire: &mut [u8]) -> u8
     let mut projection = [0u8; 1];
     let mode = os_arg(4, &mut projection);
     if mode != -2 {
-        if mode == 1 && projection[0] == 103 {
+        if mode == 1 && (projection[0] == 103 || projection[0] == 102 || projection[0] == 115) {
             let policy = match genesis_consensus::initial(&wire, used) {
                 Some(v) => v, None => { return 2; }
             };
+            if projection[0] == 115 {
+                let mut short = [0u8; 39];
+                let encoded = genesis_epoch::encode_global(&seats, &policy, &mut short);
+                return if encoded == None { 2u8 } else { 1u8 };
+            }
+            if projection[0] == 102 {
+                let mut frame = [0u8;8192];
+                let encoded = genesis_epoch::encode_global(&seats, &policy, &mut frame);
+                let record = match encoded { Some(v) => v, None => { return 2; } };
+                if record.payload.start != 40 || record.payload.end > frame.len() { return 1; }
+                let mut i: usize = 0;
+                while i < record.payload.end decreases record.payload.end-i {
+                    nibble(frame[i] >> 4);
+                    nibble(frame[i] & 15);
+                    i += 1;
+                }
+                println();
+                return 0;
+            }
             let epoch = match genesis_epoch::global(&seats, &policy) {
                 Some(v) => v, None => { return 2; }
             };

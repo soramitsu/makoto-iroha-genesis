@@ -1,5 +1,6 @@
 use encoder::Writer;
 use payload::Layout;
+use payload::Span;
 
 fn scalar(w: &mut Writer, out: &mut [u8], width: usize, value: u64) {
     encoder::write_length(&mut w, &mut out, width as u64);
@@ -82,13 +83,12 @@ fn committee(w: &mut Writer, out: &mut [u8], roster: &Roster) {
     encoder::finish_field(&mut w, &mut out, mark);
 }
 
-fn context(roster: &Roster, layout: DaLayout, last: u64, seed: [u8; 32], mode: u64) -> Option<[u8; 32]> {
+fn encode(roster: &Roster, layout: DaLayout, last: u64, seed: [u8; 32], mode: u64, bytes: &mut [u8]) -> Option<usize> {
     if !sumeragi::global_size(roster.count) || (roster.header_hash[31] & 1) == 0
         || seed == [0u8; 32] || last == 0
         || da_manifest::geometry(layout.max_payload, layout) == None {
         return None;
     }
-    let mut bytes = [0u8; 8192];
     let mut w = encoder::start(Layout::Compact, 8);
     let geometry = encoder::begin_field(&mut w, &mut bytes);
     scalar(&mut w, &mut bytes, 4, 0); // Signed RS16 codec
@@ -106,10 +106,10 @@ fn context(roster: &Roster, layout: DaLayout, last: u64, seed: [u8; 32], mode: u
     encoder::write_field(&mut w, &mut bytes, &seed);
     let name = b"iroha_data_model::sumeragi::epoch::ValidatorEpochContextV1";
     let schema = sha256::schema_hash(&name);
-    let sealed = encoder::seal(&w, &mut bytes, &schema);
-    let n = match sealed {
-        Some(v) => v, None => { return None; }
-    };
+    encoder::seal(&w, &mut bytes, &schema)
+}
+
+fn framed_digest(bytes: &[u8], n: usize) -> Option<[u8; 32]> {
     let mut h = blake2::start();
     let domain = b"iroha:native-validator-epoch:v1\0";
     let prefix = blake2::update(&mut h, &domain, 0, domain.len());
@@ -120,33 +120,56 @@ fn context(roster: &Roster, layout: DaLayout, last: u64, seed: [u8; 32], mode: u
     Some(digest)
 }
 
+fn context(roster: &Roster, layout: DaLayout, last: u64, seed: [u8; 32], mode: u64) -> Option<[u8; 32]> {
+    let mut bytes = [0u8; 8192];
+    let size = encode(&roster, layout, last, seed, mode, &mut bytes);
+    match size { Some(n) => framed_digest(&bytes, n), None => None }
+}
+
 pub fn npos_context(roster: &Roster, layout: DaLayout, last: u64, seed: [u8; 32]) -> Option<[u8; 32]> {
     context(&roster, layout, last, seed, 1)
 }
 
-pub fn permissioned_context(roster: &Roster, layout: DaLayout) -> Option<[u8; 32]> {
+fn permissioned_seed(network: &[u8; 32]) -> [u8; 32] {
     let domain = b"iroha:native-permissioned-leader:v1\0";
     let mut h = blake2::start();
     let prefix = blake2::update(&mut h, &domain, 0, domain.len());
-    let network = blake2::update(&mut h, &roster.header_hash, 0, 32);
-    if !prefix || !network { return None; }
+    let included = blake2::update(&mut h, &network, 0, 32);
+    assert prefix && included;
     let mut seed = blake2::finish(&h);
     seed[31] |= 1;
-    context(&roster, layout, u64::MAX, seed, 0)
+    seed
+}
+
+pub fn permissioned_context(roster: &Roster, layout: DaLayout) -> Option<[u8; 32]> {
+    context(&roster, layout, u64::MAX, permissioned_seed(&roster.header_hash), 0)
+}
+
+pub fn encode_global(roster: &Roster, policy: &genesis_consensus::Initial, out: &mut [u8]) -> Option<EncodedGlobal> {
+    if policy.handshake.dataspace_id != 0 { return None; }
+    let mut last = u64::MAX;
+    let size = match genesis_consensus::initial_election(&policy) {
+        Some(p) => {
+            last = p.epoch_length_blocks;
+            let encoded = encode(&roster, policy.handshake.layout, last, p.epoch_seed, 1, &mut out);
+            encoded
+        },
+        None => {
+            let seed = permissioned_seed(&roster.header_hash);
+            let encoded = encode(&roster, policy.handshake.layout, last, seed, 0, &mut out);
+            encoded
+        },
+    };
+    // A compact V1 root with archived alignment eight starts immediately after its 40-byte header.
+    match size { Some(n) => Some(EncodedGlobal { payload: Span {start: 40, end: n}, last_height: last }), None => None }
 }
 
 pub fn global(roster: &Roster, policy: &genesis_consensus::Initial) -> Option<GlobalEpoch> {
-    if policy.handshake.dataspace_id != 0 { return None; }
-    let mut last = u64::MAX;
-    let id = match genesis_consensus::initial_election(&policy) {
-        Some(p) => {
-            last = p.epoch_length_blocks;
-            npos_context(&roster, policy.handshake.layout, last, p.epoch_seed)
-        },
-        None => permissioned_context(&roster, policy.handshake.layout),
-    };
-    match id {
-        Some(digest) => Some(GlobalEpoch { context: digest, last_height: last }),
+    let mut bytes = [0u8; 8192];
+    let encoded = encode_global(&roster, &policy, &mut bytes);
+    let info = match encoded { Some(v) => v, None => { return None; } };
+    match framed_digest(&bytes, info.payload.end) {
+        Some(digest) => Some(GlobalEpoch { context: digest, last_height: info.last_height }),
         None => None,
     }
 }

@@ -201,7 +201,11 @@ fn context_projection(path: std::ffi::OsString, mode: &str) -> Option<()> {
 
 fn main() -> ExitCode {
     init_instruction_registry();
-    if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--original-epoch")) {
+    let command = env::args().nth(1);
+    if matches!(
+        command.as_deref(),
+        Some("--original-epoch" | "--original-epoch-frame")
+    ) {
         let projected = env::args_os().nth(2).and_then(|path| {
             let block = decode_framed_signed_block(&fs::read(path).ok()?).ok()?;
             let (epoch, scope) = iroha_data_model::sumeragi_finality::authenticated_genesis(&block)
@@ -209,6 +213,12 @@ fn main() -> ExitCode {
                 .into_parts();
             if scope != iroha_data_model::block::consensus::SumeragiRootScope::Global {
                 return None;
+            }
+            if command.as_deref() == Some("--original-epoch-frame") {
+                let mut bytes = Vec::new();
+                norito::core::write_canonical_to_writer(&epoch, &mut bytes).ok()?;
+                println!("{}", hex::encode(bytes));
+                return Some(());
             }
             println!(
                 "{} {}",

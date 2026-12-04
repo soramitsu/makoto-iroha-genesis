@@ -17,7 +17,7 @@ INVALID = {"zero", "three", "five", "thirty-two", "duplicate",
 def rust_reference(root, output):
     events = subprocess.check_output(["cargo", "build", "--locked", "--lib", "-p",
                                       "iroha_genesis", "--message-format=json"], cwd=root)
-    required = {"iroha_genesis", "iroha_data_model", "iroha_crypto", "iroha_model_base", "iroha_sumeragi", "hex"}
+    required = {"iroha_genesis", "iroha_data_model", "iroha_crypto", "iroha_model_base", "iroha_sumeragi", "norito", "hex"}
     artifacts = {}
     for line in events.splitlines():
         event = json.loads(line)
@@ -105,7 +105,12 @@ def main():
             reference = run([rust, "--original-epoch", path])
             derived = run([peer, path, digest, issuer, "g"])
             assert reference.returncode == derived.returncode == 0 and derived.stdout == reference.stdout, (path, derived, reference)
-            print(f"{path}: stock signed genesis context and last height matched")
+            framed = run([rust, "--original-epoch-frame", path])
+            encoded = run([peer, path, digest, issuer, "f"])
+            assert framed.returncode == encoded.returncode == 0 and framed.stdout == encoded.stdout, path
+            short = run([peer, path, digest, issuer, "s"])
+            assert short.returncode == 2 and not short.stdout, path
+            print(f"{path}: stock signed genesis context, last height and canonical frame matched; undersized output refused")
         for name in ("four", "seven", "ten", "thirty-one", "timed-members"):
             path = cases / (name + ".nrt")
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
