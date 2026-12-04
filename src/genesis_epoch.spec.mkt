@@ -1,0 +1,19 @@
+use genesis_roster::Roster;
+use da_manifest::DaLayout;
+
+/// Derive the canonical generation-zero context from the verified roster and signed
+/// NPoS parameters. The caller authenticates the supplied deployment and election.
+pub fn npos_context(roster: &Roster, layout: DaLayout, last: u64, seed: [u8; 32]) -> Option<[u8; 32]>;
+/// Derive the fixed permissioned genesis interval and network-specific leader seed
+/// when hashing the initial permissioned context. The caller authenticates its inputs.
+pub fn permissioned_context(roster: &Roster, layout: DaLayout) -> Option<[u8; 32]>;
+
+/// The Global generation-zero signing context and its inclusive last height.
+#[derive(Copy)]
+pub struct GlobalEpoch {
+    pub context: [u8; 32],
+    pub last_height: u64,
+}
+/// Reconstruct the initial Global signing context using the roster and the policy
+/// decoded from the same operator-pinned signed genesis original.
+pub fn global(roster: &Roster, policy: &genesis_consensus::Initial) -> Option<GlobalEpoch>;

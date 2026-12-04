@@ -7,9 +7,10 @@ edition = "2027"
 makoto = "0.1.0"
 
 [library]
-modules = ["genesis_roster"]
+modules = ["genesis_epoch", "genesis_roster"]
 
 [dependencies]
+blake2 = { path = "../blake2" }
 ed25519_dalek = { path = "../ed25519_dalek" }
 norito = { path = "../norito" }
 sha2 = { path = "../sha2" }

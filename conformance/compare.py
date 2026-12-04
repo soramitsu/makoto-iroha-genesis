@@ -17,7 +17,7 @@ INVALID = {"zero", "three", "five", "thirty-two", "duplicate",
 def rust_reference(root, output):
     events = subprocess.check_output(["cargo", "build", "--locked", "--lib", "-p",
                                       "iroha_genesis", "--message-format=json"], cwd=root)
-    required = {"iroha_genesis", "iroha_data_model", "iroha_crypto", "iroha_model_base", "hex"}
+    required = {"iroha_genesis", "iroha_data_model", "iroha_crypto", "iroha_model_base", "iroha_sumeragi", "hex"}
     artifacts = {}
     for line in events.splitlines():
         event = json.loads(line)
@@ -99,6 +99,21 @@ def main():
             assert len(issuer) == 64
             check_issuer(rust, peer, path, issuer, True)
             check_issuer(rust, peer, path, "00"*32, False)
+        for path in args.real_genesis:
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            issuer = run([rust, "--fixture-issuer", path]).stdout.decode().strip()
+            reference = run([rust, "--original-epoch", path])
+            derived = run([peer, path, digest, issuer, "g"])
+            assert reference.returncode == derived.returncode == 0 and derived.stdout == reference.stdout, (path, derived, reference)
+            print(f"{path}: stock signed genesis context and last height matched")
+        for name in ("four", "seven", "ten", "thirty-one", "timed-members"):
+            path = cases / (name + ".nrt")
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            for mode in ("p", "n"):
+                ref = run([rust, "--projection", path, mode])
+                projection = run([peer, path, digest, public, mode])
+                assert ref.returncode == projection.returncode == 0 and ref.stdout == projection.stdout, (name, mode, ref, projection)
+        print("Matched 10 stock permissioned and NPoS generation-zero context IDs, up to 31 seats.")
         canonical = (cases / "four.nrt").read_bytes()
         for name, data in (("truncated", canonical[:-1]), ("extra", canonical + b"x"),
                            ("changed-version", bytes([255]) + canonical[1:]),

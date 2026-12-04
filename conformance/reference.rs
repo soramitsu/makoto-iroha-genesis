@@ -149,8 +149,82 @@ fn fixtures(dir: &std::path::Path) {
     }
 }
 
+/// Use the stock validated context encoder for the supplied genesis roster in both modes.
+fn context_projection(path: std::ffi::OsString, mode: &str) -> Option<()> {
+    use iroha_crypto::Hash;
+    use iroha_data_model::{
+        NetworkId,
+        parameter::system::ConsensusMode,
+        sumeragi::epoch::{
+            ValidatorCommitteeMemberV1, ValidatorEpochAuthorizationV1, ValidatorEpochContextV1,
+            ValidatorGenerationV1,
+        },
+    };
+    use iroha_model_base::peer::PeerId;
+    let block = decode_framed_signed_block(&fs::read(path).ok()?).ok()?;
+    let network_id = NetworkId::from_genesis_hash(block.hash());
+    let members = signed_genesis_validator_pops(&block)
+        .ok()?
+        .into_iter()
+        .map(|(key, proof)| ValidatorCommitteeMemberV1 {
+            validator: PeerId::new(key),
+            proof_of_possession: proof,
+        })
+        .collect::<Vec<_>>();
+    let generation = ValidatorGenerationV1::from_committee(network_id, 0, &members);
+    let (mode, last, leader_seed) = match mode {
+        "n" => (ConsensusMode::Npos, 128, [17u8; 32]),
+        "p" => (
+            ConsensusMode::Permissioned,
+            u64::MAX,
+            Hash::new_from_chunks(&[
+                b"iroha:native-permissioned-leader:v1",
+                &[0],
+                network_id.as_bytes(),
+            ])
+            .into(),
+        ),
+        _ => return None,
+    };
+    let epoch = ValidatorEpochContextV1 {
+        version: 1,
+        da_layout: iroha_sumeragi::availability::recommended_data_availability_layout(),
+        network_id,
+        mode,
+        authorization: ValidatorEpochAuthorizationV1::genesis(&generation, last).ok()?,
+        committee: members,
+        leader_seed,
+    };
+    println!("{}", hex::encode(epoch.context_id().ok()?));
+    Some(())
+}
+
 fn main() -> ExitCode {
     init_instruction_registry();
+    if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--original-epoch")) {
+        let projected = env::args_os().nth(2).and_then(|path| {
+            let block = decode_framed_signed_block(&fs::read(path).ok()?).ok()?;
+            let (epoch, scope) = iroha_data_model::sumeragi_finality::authenticated_genesis(&block)
+                .ok()?
+                .into_parts();
+            if scope != iroha_data_model::block::consensus::SumeragiRootScope::Global {
+                return None;
+            }
+            println!(
+                "{} {}",
+                epoch.authorization.last_height,
+                hex::encode(epoch.context_id().ok()?)
+            );
+            Some(())
+        });
+        return projected.map_or(ExitCode::from(2), |_| ExitCode::SUCCESS);
+    }
+    if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--projection")) {
+        let projected = env::args_os()
+            .nth(2)
+            .and_then(|p| context_projection(p, &env::args().nth(3)?));
+        return projected.map_or(ExitCode::from(2), |_| ExitCode::SUCCESS);
+    }
     if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--fixture-issuer")) {
         let bytes = fs::read(env::args_os().nth(2).unwrap()).unwrap();
         let block = decode_framed_signed_block(&bytes).unwrap();

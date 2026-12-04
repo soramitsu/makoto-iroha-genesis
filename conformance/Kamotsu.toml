@@ -7,6 +7,8 @@ edition = "2027"
 makoto = "0.1.0"
 
 [dependencies]
+iroha_data_model = { path = "../../iroha_data_model" }
+iroha_sumeragi = { path = "../../iroha_sumeragi" }
 iroha_genesis = { path = ".." }
 hex = { path = "../../hex" }
 

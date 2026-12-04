@@ -1,3 +1,4 @@
+use da_manifest::DaLayout;
 fn nibble(n: u8)
     uses io
 {
@@ -94,6 +95,31 @@ fn check(wire: &mut [u8]) -> u8
             return 2;
         }
     };
+    let mut projection = [0u8; 1];
+    let mode = os_arg(4, &mut projection);
+    if mode != -2 {
+        if mode == 1 && projection[0] == 103 {
+            let policy = match genesis_consensus::initial(&wire, used) {
+                Some(v) => v, None => { return 2; }
+            };
+            let epoch = match genesis_epoch::global(&seats, &policy) {
+                Some(v) => v, None => { return 2; }
+            };
+            print_uint(epoch.last_height);
+            print_str(" ");
+            line(&epoch.context);
+            return 0;
+        }
+        let layout = DaLayout { chunk_size: 262144, data_shards: 4,
+            parity_shards: 2, max_payload: 16777216, max_chunks: 1024 };
+        if mode != 1 { return 64; }
+        let id = match projection[0] {
+            110 => genesis_epoch::npos_context(&seats, layout, 128, [17u8; 32]),
+            112 => genesis_epoch::permissioned_context(&seats, layout),
+            _ => { return 64; }
+        };
+        match id { Some(v) => { line(&v); return 0; }, None => { return 2; } }
+    }
     print_uint(seats.count as u64);
     println();
     line(&seats.header_hash);
