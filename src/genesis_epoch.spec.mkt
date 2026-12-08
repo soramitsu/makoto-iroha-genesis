@@ -3,7 +3,12 @@ use da_manifest::DaLayout;
 
 /// Derive the canonical generation-zero context from the verified roster and signed
 /// NPoS parameters. The caller authenticates the supplied deployment and election.
-pub fn npos_context(roster: &Roster, layout: DaLayout, last: u64, seed: [u8; 32]) -> Option<[u8; 32]>;
+pub fn npos_context(
+    roster: &Roster,
+    layout: DaLayout,
+    last: u64,
+    seed: [u8; 32],
+) -> Option<[u8; 32]>;
 /// Derive the fixed permissioned genesis interval and network-specific leader seed
 /// when hashing the initial permissioned context. The caller authenticates its inputs.
 pub fn permissioned_context(roster: &Roster, layout: DaLayout) -> Option<[u8; 32]>;
@@ -27,4 +32,8 @@ pub struct EncodedGlobal {
 /// Write the canonical Global generation-zero frame into a caller-owned buffer.
 /// Eight KiB suffices for every supported committee. Use only a successful result.
 /// The original bare context occupies payload.start..payload.end in the same buffer.
-pub fn encode_global(roster: &Roster, policy: &genesis_consensus::Initial, out: &mut [u8]) -> Option<EncodedGlobal>;
+pub fn encode_global(
+    roster: &Roster,
+    policy: &genesis_consensus::Initial,
+    out: &mut [u8],
+) -> Option<EncodedGlobal>;

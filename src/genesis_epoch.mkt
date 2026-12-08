@@ -19,10 +19,14 @@ fn generation(roster: &Roster) -> [u8; 32] {
     sha2::update(&mut h, &zero);
     sha2::update(&mut h, &count);
     let mut i: usize = 0;
-    while i < roster.count decreases roster.count - i {
+    while i < roster.count
+        decreases roster.count - i
+    {
         let mut key = [0u8; 48];
         let mut j: usize = 0;
-        while j < key.len() decreases key.len() - j {
+        while j < key.len()
+            decreases key.len() - j
+        {
             key[j] = roster.keys[i * 48 + j];
             j += 1;
         }
@@ -55,23 +59,29 @@ fn committee(w: &mut Writer, out: &mut [u8], roster: &Roster) {
     let mark = encoder::begin_field(&mut w, &mut out);
     encoder::write_count(&mut w, &mut out, roster.count as u64);
     let mut i: usize = 0;
-    while i < roster.count decreases roster.count - i {
+    while i < roster.count
+        decreases roster.count - i
+    {
         let member = encoder::begin_field(&mut w, &mut out);
         let peer = encoder::begin_field(&mut w, &mut out);
         let public_key = encoder::begin_field(&mut w, &mut out);
         encoder::write_count(&mut w, &mut out, 49);
         scalar(&mut w, &mut out, 1, 2);
         let mut j: usize = 0;
-        while j < 48 decreases 48 - j {
-            scalar(&mut w, &mut out, 1, roster.keys[48*i+j] as u64);
+        while j < 48
+            decreases 48 - j
+        {
+            scalar(&mut w, &mut out, 1, roster.keys[48 * i + j] as u64);
             j += 1;
         }
         encoder::finish_field(&mut w, &mut out, public_key);
         encoder::finish_field(&mut w, &mut out, peer);
         let mut pop = [0u8; 96];
         j = 0;
-        while j < pop.len() decreases pop.len() - j {
-            pop[j] = roster.proofs[96*i+j];
+        while j < pop.len()
+            decreases pop.len() - j
+        {
+            pop[j] = roster.proofs[96 * i + j];
             j += 1;
         }
         let pop_field = encoder::begin_field(&mut w, &mut out);
@@ -83,9 +93,18 @@ fn committee(w: &mut Writer, out: &mut [u8], roster: &Roster) {
     encoder::finish_field(&mut w, &mut out, mark);
 }
 
-fn encode(roster: &Roster, layout: DaLayout, last: u64, seed: [u8; 32], mode: u64, bytes: &mut [u8]) -> Option<usize> {
-    if !sumeragi::global_size(roster.count) || (roster.header_hash[31] & 1) == 0
-        || seed == [0u8; 32] || last == 0
+fn encode(
+    roster: &Roster,
+    layout: DaLayout,
+    last: u64,
+    seed: [u8; 32],
+    mode: u64,
+    bytes: &mut [u8],
+) -> Option<usize> {
+    if !sumeragi::global_size(roster.count)
+        || (roster.header_hash[31] & 1) == 0
+        || seed == [0u8; 32]
+        || last == 0
         || da_manifest::geometry(layout.max_payload, layout) == None {
         return None;
     }
@@ -114,19 +133,35 @@ fn framed_digest(bytes: &[u8], n: usize) -> Option<[u8; 32]> {
     let domain = b"iroha:native-validator-epoch:v1\0";
     let prefix = blake2::update(&mut h, &domain, 0, domain.len());
     let body = blake2::update(&mut h, &bytes, 0, n);
-    if !prefix || !body { return None; }
+    if !prefix || !body {
+        return None;
+    }
     let mut digest = blake2::finish(&h);
     digest[31] |= 1;
     Some(digest)
 }
 
-fn context(roster: &Roster, layout: DaLayout, last: u64, seed: [u8; 32], mode: u64) -> Option<[u8; 32]> {
+fn context(
+    roster: &Roster,
+    layout: DaLayout,
+    last: u64,
+    seed: [u8; 32],
+    mode: u64,
+) -> Option<[u8; 32]> {
     let mut bytes = [0u8; 8192];
     let size = encode(&roster, layout, last, seed, mode, &mut bytes);
-    match size { Some(n) => framed_digest(&bytes, n), None => None }
+    match size {
+        Some(n) => framed_digest(&bytes, n),
+        None => None,
+    }
 }
 
-pub fn npos_context(roster: &Roster, layout: DaLayout, last: u64, seed: [u8; 32]) -> Option<[u8; 32]> {
+pub fn npos_context(
+    roster: &Roster,
+    layout: DaLayout,
+    last: u64,
+    seed: [u8; 32],
+) -> Option<[u8; 32]> {
     context(&roster, layout, last, seed, 1)
 }
 
@@ -145,8 +180,14 @@ pub fn permissioned_context(roster: &Roster, layout: DaLayout) -> Option<[u8; 32
     context(&roster, layout, u64::MAX, permissioned_seed(&roster.header_hash), 0)
 }
 
-pub fn encode_global(roster: &Roster, policy: &genesis_consensus::Initial, out: &mut [u8]) -> Option<EncodedGlobal> {
-    if policy.handshake.dataspace_id != 0 { return None; }
+pub fn encode_global(
+    roster: &Roster,
+    policy: &genesis_consensus::Initial,
+    out: &mut [u8],
+) -> Option<EncodedGlobal> {
+    if policy.handshake.dataspace_id != 0 {
+        return None;
+    }
     let mut last = u64::MAX;
     let size = match genesis_consensus::initial_election(&policy) {
         Some(p) => {
@@ -161,13 +202,21 @@ pub fn encode_global(roster: &Roster, policy: &genesis_consensus::Initial, out: 
         },
     };
     // A compact V1 root with archived alignment eight starts immediately after its 40-byte header.
-    match size { Some(n) => Some(EncodedGlobal { payload: Span {start: 40, end: n}, last_height: last }), None => None }
+    match size {
+        Some(n) => Some(EncodedGlobal { payload: Span { start: 40, end: n }, last_height: last }),
+        None => None,
+    }
 }
 
 pub fn global(roster: &Roster, policy: &genesis_consensus::Initial) -> Option<GlobalEpoch> {
     let mut bytes = [0u8; 8192];
     let encoded = encode_global(&roster, &policy, &mut bytes);
-    let info = match encoded { Some(v) => v, None => { return None; } };
+    let info = match encoded {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
     match framed_digest(&bytes, info.payload.end) {
         Some(digest) => Some(GlobalEpoch { context: digest, last_height: info.last_height }),
         None => None,
@@ -176,12 +225,21 @@ pub fn global(roster: &Roster, policy: &genesis_consensus::Initial) -> Option<Gl
 
 #[test]
 fn context_projection_refuses_invalid_geometry_and_absent_authority_inputs() {
-    let mut roster = Roster { header_hash: [1u8; 32], count: 4, keys: [0u8;1488],
-        proofs: [0u8;2976] };
-    let mut layout = DaLayout { chunk_size: 262144, data_shards: 4, parity_shards: 2,
-        max_payload: 16777216, max_chunks: 1024 };
-    let zero_height = npos_context(&roster, layout, 0, [1u8;32]);
-    let zero_seed = npos_context(&roster, layout, 2, [0u8;32]);
+    let mut roster = Roster {
+        header_hash: [1u8; 32],
+        count: 4,
+        keys: [0u8; 1488],
+        proofs: [0u8; 2976],
+    };
+    let mut layout = DaLayout {
+        chunk_size: 262144,
+        data_shards: 4,
+        parity_shards: 2,
+        max_payload: 16777216,
+        max_chunks: 1024,
+    };
+    let zero_height = npos_context(&roster, layout, 0, [1u8; 32]);
+    let zero_seed = npos_context(&roster, layout, 2, [0u8; 32]);
     layout.max_chunks = 1;
     let undersized = permissioned_context(&roster, layout);
     layout.max_chunks = 1024;
@@ -190,6 +248,9 @@ fn context_projection_refuses_invalid_geometry_and_absent_authority_inputs() {
     roster.count = 4;
     roster.header_hash[31] = 0;
     let invalid_network = permissioned_context(&roster, layout);
-    assert zero_height == None && zero_seed == None && undersized == None
-        && bad_size == None && invalid_network == None;
+    assert zero_height == None
+        && zero_seed == None
+        && undersized == None
+        && bad_size == None
+        && invalid_network == None;
 }
