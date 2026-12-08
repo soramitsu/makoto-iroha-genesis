@@ -1,0 +1,13 @@
+[package]
+name = "check_genesis_defaults"
+version = "0.1.0"
+edition = "2027"
+
+[toolchain]
+makoto = "0.1.0"
+
+[dependencies]
+iroha_genesis = { path = "../.." }
+
+[capabilities]
+io = true

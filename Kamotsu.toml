@@ -7,7 +7,7 @@ edition = "2027"
 makoto = "0.1.0"
 
 [library]
-modules = ["genesis_fees", "genesis_epoch", "genesis_roster", "genesis_program", "genesis_parameters", "catalog_encoding", "runtime_declarations", "runtime_descriptor", "runtime_parameters", "runtime_catalog"]
+modules = ["genesis_fees", "genesis_epoch", "genesis_roster", "genesis_program", "genesis_parameters", "catalog_encoding", "runtime_declarations", "runtime_descriptor", "runtime_parameters", "runtime_catalog", "genesis_defaults"]
 
 [dependencies]
 iroha_primitives = { path = "../iroha_primitives" }

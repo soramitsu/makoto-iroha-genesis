@@ -6,6 +6,7 @@ use payload::Span;
 pub struct Program {
     pub count: usize,
     pub issuer: Span,
+    pub roster: genesis_roster::Roster,
     start: [usize; 2048],
     end: [usize; 2048],
     call_start: [usize; 2048],

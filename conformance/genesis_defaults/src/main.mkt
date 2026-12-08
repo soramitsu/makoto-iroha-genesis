@@ -1,0 +1,67 @@
+fn send(fd: i64, data: &[u8], start: usize, end: usize) -> bool
+    uses io
+{
+    let mut pos = start;
+    while pos < end
+        decreases end - pos
+    {
+        let n = os_write(fd, &data, pos, end - pos);
+        if n <= 0 || n as usize > end - pos {
+            return false;
+        }
+        pos += n as usize;
+    }
+    true
+}
+fn main() -> u8
+    uses io
+{
+    let mut p = [0u8; 1024];
+    let k = os_arg(1, &mut p);
+    if k <= 0 {
+        return 64;
+    }
+    let fd = os_open(&p, k as usize, 1);
+    if fd < 0 {
+        return 7;
+    }
+    let mut i: usize = 0;
+    let mut keys = [0u8; 192];
+    let mut original = [0u8; 1024];
+    let total = genesis_defaults::count();
+    while i < total
+        decreases total - i
+    {
+        let named = genesis_defaults::field_name(i, &mut keys);
+        let n = match named {
+            Some(v) => v,
+            None => {
+                return 1;
+            }
+        };
+        let compiled = genesis_defaults::original(i, &mut original);
+        let s = match compiled {
+            Some(v) => v,
+            None => {
+                return 2;
+            }
+        };
+        let size = s.end - s.start;
+        let pre = [n as u8, (size & 255) as u8, (size >> 8) as u8];
+        let a = send(fd, &pre, 0, 3);
+        let b = send(fd, &keys, 0, n);
+        let c = send(fd, &original, s.start, s.end);
+        if !a || !b || !c {
+            return 3;
+        }
+        i += 1;
+    }
+    let mut empty = [0u8; 0];
+    let short = genesis_defaults::original(0, &mut empty);
+    let invalid = genesis_defaults::original(i, &mut original);
+    let past = genesis_defaults::field_name(i, &mut keys);
+    if short != None || invalid != None || past != None {
+        return 4;
+    }
+    if os_close(fd) == 0 { 0 } else { 5 }
+}

@@ -80,6 +80,12 @@ pub fn open(data: &[u8], used: usize, network: [u8; 32]) -> Option<Program> {
     let mut program = Program {
         count: 0,
         issuer: Span { start: 0, end: 0 },
+        roster: genesis_roster::Roster {
+            count: 0,
+            header_hash: [0u8; 32],
+            keys: [0u8; 1488],
+            proofs: [0u8; 2976],
+        },
         start: [0usize; 2048],
         end: [0usize; 2048],
         call_start: [0usize; 2048],
@@ -108,9 +114,15 @@ pub fn open(data: &[u8], used: usize, network: [u8; 32]) -> Option<Program> {
             return None;
         }
     };
-    if !done(&seq) || !genesis_roster::deployed(&data, used, network, issuer) {
+    if !done(&seq) {
         return None;
     }
+    program.roster = match genesis_roster::deployed_roster(&data, used, network, issuer) {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
     Some(program)
 }
 pub fn instruction(program: &Program, index: usize) -> Option<Span> {

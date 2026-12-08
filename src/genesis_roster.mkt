@@ -443,8 +443,20 @@ fn refuses_truncated_and_unpinned_genesis() {
 }
 
 pub fn deployed(wire: &[u8], used: usize, network: [u8; 32], signer: [u8; 32]) -> bool {
-    match inspect(&wire, used, network, true, Some(signer)) {
-        Some(value) => value.count > 0,
+    match deployed_roster(&wire, used, network, signer) {
+        Some(value) => true,
         None => false,
+    }
+}
+
+pub fn deployed_roster(
+    wire: &[u8],
+    used: usize,
+    network: [u8; 32],
+    signer: [u8; 32],
+) -> Option<Roster> {
+    match inspect(&wire, used, network, true, Some(signer)) {
+        Some(value) => if value.count > 0 { Some(value) } else { None },
+        None => None,
     }
 }

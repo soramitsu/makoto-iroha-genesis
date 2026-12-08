@@ -1,0 +1,8 @@
+use payload::Span;
+
+/// World singleton fields with fixed native originals under the initial executor.
+/// Deployment parameters, peers, schedule, selection and executor semantics are constructed separately.
+pub fn count() -> usize;
+pub fn field_name(index: usize, out: &mut [u8]) -> Option<usize>;
+/// Write the bare V1 original at the end of scratch and return the exact span.
+pub fn original(index: usize, scratch: &mut [u8]) -> Option<Span>;

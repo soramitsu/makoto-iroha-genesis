@@ -1,0 +1,359 @@
+use catalog_encoding::Writer;
+use catalog_encoding::field;
+use catalog_encoding::number;
+use catalog_encoding::word;
+
+fn copy_name(name: &[u8], out: &mut [u8]) -> Option<usize> {
+    if name.len() > out.len() {
+        return None;
+    }
+    let mut i: usize = 0;
+    while i < name.len()
+        decreases name.len() - i
+    {
+        out[i] = name[i];
+        i += 1;
+    }
+    Some(name.len())
+}
+
+// A zero Quantity has an empty base-256 coefficient and scale zero. A nonzero
+// launch tariff has a single positive coefficient byte in the canonical scale.
+fn quantity(w: &mut Writer, out: &mut [u8], coefficient: u8, scale: u32) {
+    let outer = w.at;
+    word(&mut w, &mut out, scale as u64, 4);
+    let digits = w.at;
+    if coefficient > 0 {
+        number(&mut w, &mut out, coefficient as u64, 1);
+    }
+    number(&mut w, &mut out, if coefficient > 0 { 1 } else { 0 }, 4);
+    field(&mut w, &mut out, digits);
+    field(&mut w, &mut out, outer);
+}
+
+fn tier(
+    w: &mut Writer,
+    out: &mut [u8],
+    class: u8,
+    at_rest: u8,
+    storage_scale: u32,
+    egress: u8,
+    egress_scale: u32,
+) {
+    let end = w.at;
+    quantity(&mut w, &mut out, egress, egress_scale);
+    quantity(&mut w, &mut out, at_rest, storage_scale);
+    word(&mut w, &mut out, class as u64, 4);
+    field(&mut w, &mut out, end);
+}
+
+fn discount(w: &mut Writer, out: &mut [u8], amount: u64, bps: u16) {
+    let end = w.at;
+    word(&mut w, &mut out, bps as u64, 2);
+    word(&mut w, &mut out, amount, 8);
+    field(&mut w, &mut out, end);
+}
+
+fn pricing(w: &mut Writer, out: &mut [u8]) {
+    let text = b"Launch pricing schedule (0.50/0.20/0.05 XOR GiB\xc2\xb7month; egress 0.05/0.02/0.01 XOR)";
+    let notes = w.at;
+    catalog_encoding::named(&mut w, &mut out, &text, Span { start: 0, end: text.len() });
+    number(&mut w, &mut out, 1, 1);
+    field(&mut w, &mut out, notes);
+    let schedule = w.at;
+    let offers = w.at;
+    discount(&mut w, &mut out, 2000, 1500);
+    discount(&mut w, &mut out, 500, 500);
+    number(&mut w, &mut out, 2, 8);
+    field(&mut w, &mut out, offers);
+    word(&mut w, &mut out, 1000, 2);
+    word(&mut w, &mut out, 12, 2);
+    field(&mut w, &mut out, schedule);
+    let credit = w.at;
+    word(&mut w, &mut out, 2000, 2);
+    word(&mut w, &mut out, 172800, 8);
+    word(&mut w, &mut out, 604800, 8);
+    field(&mut w, &mut out, credit);
+    let collateral = w.at;
+    word(&mut w, &mut out, 2592000, 8);
+    word(&mut w, &mut out, 5000, 4);
+    word(&mut w, &mut out, 30000, 4);
+    field(&mut w, &mut out, collateral);
+    let tiers = w.at;
+    tier(&mut w, &mut out, 2, 5, 2, 1, 2);
+    tier(&mut w, &mut out, 1, 2, 1, 2, 2);
+    tier(&mut w, &mut out, 0, 5, 1, 5, 2);
+    number(&mut w, &mut out, 3, 8);
+    field(&mut w, &mut out, tiers);
+    word(&mut w, &mut out, 0, 4);
+    let currency = b"xor";
+    catalog_encoding::named(&mut w, &mut out, &currency, Span { start: 0, end: 3 });
+    word(&mut w, &mut out, 1, 2);
+}
+
+fn musubi(w: &mut Writer, out: &mut [u8]) {
+    let policy = w.at;
+    let values = [1u64, 1000, 200, 40, 8, 1];
+    let mut j = values.len();
+    while j > 0
+        decreases j
+    {
+        j -= 1;
+        word(&mut w, &mut out, values[j], 8);
+    }
+    field(&mut w, &mut out, policy);
+    word(&mut w, &mut out, 0, 8);
+    word(&mut w, &mut out, 2, 4);
+    word(&mut w, &mut out, 1, 8);
+    word(&mut w, &mut out, 1, 1);
+}
+fn privacy(w: &mut Writer, out: &mut [u8]) {
+    word(&mut w, &mut out, 0, 1);
+    let end = w.at;
+    let values = [1u32, 2, 9437184, 9699840, 9699840, 16711680, 262144, 8, 8, 2048];
+    let mut i = values.len();
+    while i > 0
+        decreases i
+    {
+        i -= 1;
+        word(&mut w, &mut out, values[i] as u64, 4);
+    }
+    field(&mut w, &mut out, end);
+}
+fn empty_fields(w: &mut Writer, out: &mut [u8], n: usize) {
+    let mut i: usize = 0;
+    while i < n
+        decreases n - i
+    {
+        word(&mut w, &mut out, 0, 8);
+        i += 1;
+    }
+}
+pub fn count() -> usize {
+    29
+}
+pub fn field_name(index: usize, out: &mut [u8]) -> Option<usize> {
+    match index {
+        0 => {
+            let name = b"world.executor_data_model";
+            copy_name(&name, &mut out)
+        }
+        1 => {
+            let name = b"world.governance_last_unlock_sweep_height";
+            copy_name(&name, &mut out)
+        }
+        2 => {
+            let name = b"world.governance_unlock_stats";
+            copy_name(&name, &mut out)
+        }
+        3 => {
+            let name = b"world.merge_global_state_root";
+            copy_name(&name, &mut out)
+        }
+        4 => {
+            let name = b"world.merge_hint_roots";
+            copy_name(&name, &mut out)
+        }
+        5 => {
+            let name = b"world.musubi_registry_policy";
+            copy_name(&name, &mut out)
+        }
+        6 => {
+            let name = b"world.musubi_resolver_index_revision";
+            copy_name(&name, &mut out)
+        }
+        7 => {
+            let name = b"world.privacy_consensus_policy";
+            copy_name(&name, &mut out)
+        }
+        8 => {
+            let name = b"world.private_dataspaces";
+            copy_name(&name, &mut out)
+        }
+        9 => {
+            let name = b"world.sccp_anchor_open";
+            copy_name(&name, &mut out)
+        }
+        10 => {
+            let name = b"world.sccp_committee_current";
+            copy_name(&name, &mut out)
+        }
+        11 => {
+            let name = b"world.sccp_degraded_run";
+            copy_name(&name, &mut out)
+        }
+        12 => {
+            let name = b"world.sccp_forgery_max_generation";
+            copy_name(&name, &mut out)
+        }
+        13 => {
+            let name = b"world.sccp_history";
+            copy_name(&name, &mut out)
+        }
+        14 => {
+            let name = b"world.sccp_liability_clock";
+            copy_name(&name, &mut out)
+        }
+        15 => {
+            let name = b"world.sccp_parameters";
+            copy_name(&name, &mut out)
+        }
+        16 => {
+            let name = b"world.sccp_pause_panel";
+            copy_name(&name, &mut out)
+        }
+        17 => {
+            let name = b"world.sccp_reset_nonce";
+            copy_name(&name, &mut out)
+        }
+        18 => {
+            let name = b"world.soracloud_sequence_watermark";
+            copy_name(&name, &mut out)
+        }
+        19 => {
+            let name = b"world.soradns_directory_latest";
+            copy_name(&name, &mut out)
+        }
+        20 => {
+            let name = b"world.soradns_history_len";
+            copy_name(&name, &mut out)
+        }
+        21 => {
+            let name = b"world.soradns_last_publish_ms";
+            copy_name(&name, &mut out)
+        }
+        22 => {
+            let name = b"world.soradns_rotation_policy";
+            copy_name(&name, &mut out)
+        }
+        23 => {
+            let name = b"world.sorafs_pricing";
+            copy_name(&name, &mut out)
+        }
+        24 => {
+            let name = b"world.sumeragi_amx";
+            copy_name(&name, &mut out)
+        }
+        25 => {
+            let name = b"world.sumeragi_amx_participant";
+            copy_name(&name, &mut out)
+        }
+        26 => {
+            let name = b"world.sumeragi_lanes";
+            copy_name(&name, &mut out)
+        }
+        27 => {
+            let name = b"world.viral_campaign_budget";
+            copy_name(&name, &mut out)
+        }
+        28 => {
+            let name = b"world.viral_reward_budget";
+            copy_name(&name, &mut out)
+        }
+        _ => None,
+    }
+}
+pub fn original(index: usize, scratch: &mut [u8]) -> Option<Span> {
+    let mut w = catalog_encoding::writer(scratch.len());
+    match index {
+        0 => {
+            let json = b"null";
+            let end = w.at;
+            catalog_encoding::named(&mut w, &mut scratch, &json, Span { start: 0, end: 4 });
+            field(&mut w, &mut scratch, end);
+            empty_fields(&mut w, &mut scratch, 3);
+        }
+        1 => {
+            number(&mut w, &mut scratch, 0, 8);
+        }
+        4 => {
+            number(&mut w, &mut scratch, 0, 8);
+        }
+        9 => {
+            number(&mut w, &mut scratch, 0, 8);
+        }
+        10 => {
+            number(&mut w, &mut scratch, 0, 8);
+        }
+        14 => {
+            number(&mut w, &mut scratch, 0, 8);
+        }
+        18 => {
+            number(&mut w, &mut scratch, 0, 8);
+        }
+        20 => {
+            number(&mut w, &mut scratch, 0, 8);
+        }
+        2 => {
+            empty_fields(&mut w, &mut scratch, 3);
+        }
+        3 => {
+            number(&mut w, &mut scratch, 0, 1);
+        }
+        12 => {
+            number(&mut w, &mut scratch, 0, 1);
+        }
+        15 => {
+            number(&mut w, &mut scratch, 0, 1);
+        }
+        16 => {
+            number(&mut w, &mut scratch, 0, 1);
+        }
+        17 => {
+            number(&mut w, &mut scratch, 0, 1);
+        }
+        19 => {
+            number(&mut w, &mut scratch, 0, 1);
+        }
+        21 => {
+            number(&mut w, &mut scratch, 0, 1);
+        }
+        25 => {
+            number(&mut w, &mut scratch, 0, 1);
+        }
+        5 => {
+            musubi(&mut w, &mut scratch);
+        }
+        6 => {
+            word(&mut w, &mut scratch, 1, 8);
+        }
+        7 => {
+            privacy(&mut w, &mut scratch);
+        }
+        8 => {
+            empty_fields(&mut w, &mut scratch, 1);
+        }
+        11 => {
+            number(&mut w, &mut scratch, 0, 4);
+        }
+        13 => {
+            empty_fields(&mut w, &mut scratch, 2);
+        }
+        24 => {
+            empty_fields(&mut w, &mut scratch, 2);
+        }
+        22 => {
+            word(&mut w, &mut scratch, 3, 2);
+            word(&mut w, &mut scratch, 1, 1);
+            word(&mut w, &mut scratch, 300000, 8);
+            word(&mut w, &mut scratch, 21600000, 8);
+        }
+        23 => {
+            pricing(&mut w, &mut scratch);
+        }
+        26 => {
+            empty_fields(&mut w, &mut scratch, 5);
+        }
+        27 => {
+            quantity(&mut w, &mut scratch, 0, 0);
+        }
+        28 => {
+            quantity(&mut w, &mut scratch, 0, 0);
+            word(&mut w, &mut scratch, 0, 8);
+        }
+        _ => {
+            return None;
+        }
+    }
+    if w.ok { Some(Span { start: w.at, end: scratch.len() }) } else { None }
+}

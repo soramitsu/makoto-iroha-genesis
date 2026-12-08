@@ -26,3 +26,11 @@ pub fn read_issued(
 /// signature and the registered BLS proofs must verify under that same signed application.
 /// The result and certificate of a Kura carrier are outside this projection.
 pub fn deployed(wire: &[u8], used: usize, network: [u8; 32], signer: [u8; 32]) -> bool;
+
+/// Return the complete verified committee used by the deployed signed application.
+pub fn deployed_roster(
+    wire: &[u8],
+    used: usize,
+    network: [u8; 32],
+    signer: [u8; 32],
+) -> Option<Roster>;

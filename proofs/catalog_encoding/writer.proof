@@ -1,4 +1,4 @@
--- @goal catalog_encoding::writer#s1.postcondition.1 sha256:dd039da948b9fceec93f7f303b8fb5d87c43c5891410f0380c8f2e6ab64fcf58
+-- @goal catalog_encoding::writer#s1.postcondition.1 sha256:63bb13756bf0a95fc1b6bfac68b82bb96ed61cd8ee6de4135d8da74fd44ff116
 intros
 subst_vars
 first | rfl | omega | simp_all <;> omega | grind

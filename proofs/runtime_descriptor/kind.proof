@@ -1,39 +1,39 @@
--- @goal runtime_descriptor::kind#s2.postcondition.1 sha256:1f5659dd84c7fd91d91aeefac5edc174e85f2bee296b8da404f57c6662d5cb68
+-- @goal runtime_descriptor::kind#s2.postcondition.1 sha256:7c34e2302caf3d2aa9911a1274fffab9a0fc99b48329009939f2ea9cadc6ddbe
 intros
 subst_vars
 first | rfl | omega | simp_all <;> omega | grind
 
--- @goal runtime_descriptor::kind#s2.postcondition.2 sha256:069dbeb0008ee4cf48d51c308451630bb84cc2458be3689a8722479d6592e79b
+-- @goal runtime_descriptor::kind#s2.postcondition.2 sha256:684e842a91da8a6006252aedd6292a0a8b9cc95fdcd3c9fedd05a393a7c3748c
 intros
 subst_vars
 first | rfl | omega | simp_all <;> omega | grind
 
--- @goal runtime_descriptor::kind#s5.postcondition.1 sha256:bfebea0c895e02f50ed534b6869c1f9e5d37ded8b5c98473e003520296c62d0b
+-- @goal runtime_descriptor::kind#s5.postcondition.1 sha256:1f221ace136ecbd8fef0544384d303d105b8e49470b9cd14b1d744126559c4f7
 intros
 subst_vars
 first | rfl | omega | simp_all <;> omega | grind
 
--- @goal runtime_descriptor::kind#s5.postcondition.2 sha256:bc07a86ab5d95af5c56ff52f56b1290a36c1124d2bb18a113c0e3b6c0f873c24
+-- @goal runtime_descriptor::kind#s5.postcondition.2 sha256:6a7b564de6000dfa65e34d58a8d92284c4a4e966b8821692825bba3849d8ba3e
 intros
 subst_vars
 first | rfl | omega | simp_all <;> omega | grind
 
--- @goal runtime_descriptor::kind#s8.postcondition.1 sha256:a833e721c4e259117940c9f7ca63bfcaa97f358879a23d7987980b11a61c8254
+-- @goal runtime_descriptor::kind#s8.postcondition.1 sha256:3a483f0d3d24e32c87d0210c8ed9f57ab0f96177df91ca24fe7b272e44a9ddac
 intros
 subst_vars
 first | rfl | omega | simp_all <;> omega | grind
 
--- @goal runtime_descriptor::kind#s8.postcondition.2 sha256:faaca287d34bc1145fecdd69b8687358222d8a817a95c149408d111d52e9a9c9
+-- @goal runtime_descriptor::kind#s8.postcondition.2 sha256:e7a3c03543f8d6b5b05fb675404580ea9c7cb1d1b629284136381b1c6be791cd
 intros
 subst_vars
 first | rfl | omega | simp_all <;> omega | grind
 
--- @goal runtime_descriptor::kind#s18.postcondition.1 sha256:674035e422e0794705e89f4f1588fa7428921fc68f1805de61ca7fca2cf6c0fd
+-- @goal runtime_descriptor::kind#s18.postcondition.1 sha256:fb57bbcad340e2c2d7e510bb595c716ad683198b54b64e37471cf87de7422eca
 intros
 subst_vars
 first | rfl | omega | simp_all <;> omega | grind
 
--- @goal runtime_descriptor::kind#s18.postcondition.2 sha256:f179cd319e3daf5f1b79624a31c3e0481aa83da14c76581158134fb7ee300c1a
+-- @goal runtime_descriptor::kind#s18.postcondition.2 sha256:b1de009afe1cfcc45b140c2c2eecf8d3c2500c56b1e1e548f4397dc7a91e355d
 intro x
 intros
 subst_vars
