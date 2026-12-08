@@ -1,0 +1,80 @@
+use catalog_encoding::Writer;
+use catalog_encoding::field;
+use catalog_encoding::word;
+use catalog_encoding::number;
+
+fn values(w: &mut Writer, out: &mut [u8], numbers: &[u64], widths: &[u8]) {
+    if numbers.len() != widths.len() {
+        w.ok = false;
+        return;
+    }
+    let end = w.at;
+    let mut i = numbers.len();
+    while i > 0
+        decreases i
+    {
+        i -= 1;
+        word(&mut w, &mut out, numbers[i], widths[i] as usize);
+    }
+    field(&mut w, &mut out, end);
+}
+fn smart_contract(w: &mut Writer, out: &mut [u8]) {
+    let code = [55000000u64, 1048576, 3, 4096, 8388608];
+    let bytes = [8u8, 8, 1, 8, 8];
+    values(&mut w, &mut out, &code, &bytes);
+}
+fn block(w: &mut Writer, out: &mut [u8]) {
+    let outer = w.at;
+    let policy = w.at;
+    let mandatory = w.at;
+    let dimensions = [4u8, 4, 4, 8, 8, 8];
+    let retained = [1u64, 1, 1, 126257, 252617, 252617];
+    values(&mut w, &mut out, &retained, &dimensions);
+    word(&mut w, &mut out, 64, 4);
+    field(&mut w, &mut out, mandatory);
+    word(&mut w, &mut out, 64, 4);
+    let batch = [3723u64, 58608, 58608, 510095248, 272175, 1012055813];
+    values(&mut w, &mut out, &batch, &dimensions);
+    let intrinsic = [1u64, 16, 16, 137200, 272175, 272175];
+    values(&mut w, &mut out, &intrinsic, &dimensions);
+    field(&mut w, &mut out, policy);
+    let output = [65536u64, 1048576, 67108864, 268435456, 256, 4096, 512];
+    let widths = [4u8, 8, 8, 8, 4, 4, 4];
+    values(&mut w, &mut out, &output, &widths);
+    word(&mut w, &mut out, 512, 4);
+    word(&mut w, &mut out, 512, 8);
+    field(&mut w, &mut out, outer);
+}
+fn consensus(w: &mut Writer, out: &mut [u8]) {
+    let end = w.at;
+    word(&mut w, &mut out, 128, 8);
+    word(&mut w, &mut out, 3600, 8);
+    word(&mut w, &mut out, 16777216, 4);
+    word(&mut w, &mut out, 1000, 8);
+    word(&mut w, &mut out, 4000, 8);
+    word(&mut w, &mut out, 5000, 8);
+    let allowed = w.at;
+    word(&mut w, &mut out, 2, 4);
+    number(&mut w, &mut out, 1, 8);
+    field(&mut w, &mut out, allowed);
+    word(&mut w, &mut out, 0, 8);
+    word(&mut w, &mut out, 8, 8);
+    word(&mut w, &mut out, 1, 8);
+    word(&mut w, &mut out, 60000, 8);
+    word(&mut w, &mut out, 1000, 8);
+    word(&mut w, &mut out, 1000, 8);
+    field(&mut w, &mut out, end);
+}
+pub fn original(out: &mut [u8]) -> Option<usize> {
+    let mut w = catalog_encoding::writer(out.len());
+    word(&mut w, &mut out, 0, 8);
+    smart_contract(&mut w, &mut out);
+    smart_contract(&mut w, &mut out);
+    let tx = [16u64, 100000, 4194304, 10485760, 10485760, 8, 86400000, 0, 0];
+    let widths = [8u8, 8, 8, 8, 8, 2, 8, 1, 1];
+    values(&mut w, &mut out, &tx, &widths);
+    block(&mut w, &mut out);
+    consensus(&mut w, &mut out);
+    let name = b"iroha_data_model::parameter::system::model::Parameters";
+    catalog_encoding::seal(&w, &mut out, &name)
+}

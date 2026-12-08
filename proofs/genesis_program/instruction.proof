@@ -1,19 +1,19 @@
--- @goal genesis_program::instruction#s9.postcondition.1 sha256:853fdba18adb5dcd158e701257f070dcab91847721fb4315e6680528d0371c06
+-- @goal genesis_program::instruction#s9.postcondition.1 sha256:04dff0fc70161640920cfeee356959a478308d8e4ab4c26216f75f5358f6ad27
 intros
 subst_vars
 first | rfl | contradiction | omega | simp_all <;> omega
 
--- @goal genesis_program::instruction#s10.bounds.1 sha256:13288b276b14256285bd91087211a7bae53b1b376ffb6d47129149d1f62bebb7
+-- @goal genesis_program::instruction#s10.bounds.1 sha256:086c4d173cc13dee7cede033ef1b1eb77eb7947f3a9d1cd85464cb7b276273e9
 intros
 subst_vars
 first | rfl | contradiction | omega | simp_all <;> omega
 
--- @goal genesis_program::instruction#s12.bounds.1 sha256:039b3058f3f7fc1b03a3af8baa354f46ccb7f1d20e9acd5becb654986144f5ff
+-- @goal genesis_program::instruction#s12.bounds.1 sha256:d4230239f7754f11664eaa8609b6f028336a39185347fe3edcd0c7c0f53865f0
 intros
 subst_vars
 first | rfl | contradiction | omega | simp_all <;> omega
 
--- @goal genesis_program::instruction#s16.postcondition.1 sha256:d498997f5e264e39241f89bd7d1e4583bcfb3d2243a37bc61e96f4fcfd2be68f
+-- @goal genesis_program::instruction#s16.postcondition.1 sha256:713afb4df39dd7015180372d01ffedccd17d07fb941bbf585c2da8294ba28142
 intros
 subst_vars
 first | rfl | contradiction | omega | simp_all <;> omega

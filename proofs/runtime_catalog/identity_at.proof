@@ -1,0 +1,9 @@
+-- @goal runtime_catalog::identity_at#s8.postcondition.1 sha256:1438f9ed188bef003e79ec34c7e650076d92fcc0a15734ce470cc8f92ef4f851
+intros
+subst_vars
+first | rfl | omega | simp_all <;> omega | grind
+
+-- @goal runtime_catalog::identity_at#s11.postcondition.1 sha256:a9c9e7ffb986aa3638d470dc8785989ddc4d81e85057065ef27214563b1d55ab
+intros
+subst_vars
+first | rfl | omega | simp_all <;> omega | grind

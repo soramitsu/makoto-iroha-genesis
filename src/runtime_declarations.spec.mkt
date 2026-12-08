@@ -1,0 +1,6 @@
+/// Frozen V1 instruction wire ID and nominal payload codec, separated by a tab.
+pub fn interface(index: usize, out: &mut [u8]) -> Option<usize>;
+/// Frozen table or cell name, optional key codec and value codec, separated by tabs.
+pub fn storage(index: usize, out: &mut [u8]) -> Option<usize>;
+/// Frozen native permission name.
+pub fn permission(index: usize, out: &mut [u8]) -> Option<usize>;

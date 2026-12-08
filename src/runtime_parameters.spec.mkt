@@ -1,0 +1,3 @@
+/// Full framed V1 factory defaults, before the first signed parameter setter.
+/// The baseline Parameter descriptor binds these exact values for all networks.
+pub fn original(out: &mut [u8]) -> Option<usize>;

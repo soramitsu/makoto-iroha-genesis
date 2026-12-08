@@ -1,0 +1,45 @@
+-- @goal runtime_descriptor::kind#s2.postcondition.1 sha256:1f5659dd84c7fd91d91aeefac5edc174e85f2bee296b8da404f57c6662d5cb68
+intros
+subst_vars
+first | rfl | omega | simp_all <;> omega | grind
+
+-- @goal runtime_descriptor::kind#s2.postcondition.2 sha256:069dbeb0008ee4cf48d51c308451630bb84cc2458be3689a8722479d6592e79b
+intros
+subst_vars
+first | rfl | omega | simp_all <;> omega | grind
+
+-- @goal runtime_descriptor::kind#s5.postcondition.1 sha256:bfebea0c895e02f50ed534b6869c1f9e5d37ded8b5c98473e003520296c62d0b
+intros
+subst_vars
+first | rfl | omega | simp_all <;> omega | grind
+
+-- @goal runtime_descriptor::kind#s5.postcondition.2 sha256:bc07a86ab5d95af5c56ff52f56b1290a36c1124d2bb18a113c0e3b6c0f873c24
+intros
+subst_vars
+first | rfl | omega | simp_all <;> omega | grind
+
+-- @goal runtime_descriptor::kind#s8.postcondition.1 sha256:a833e721c4e259117940c9f7ca63bfcaa97f358879a23d7987980b11a61c8254
+intros
+subst_vars
+first | rfl | omega | simp_all <;> omega | grind
+
+-- @goal runtime_descriptor::kind#s8.postcondition.2 sha256:faaca287d34bc1145fecdd69b8687358222d8a817a95c149408d111d52e9a9c9
+intros
+subst_vars
+first | rfl | omega | simp_all <;> omega | grind
+
+-- @goal runtime_descriptor::kind#s18.postcondition.1 sha256:674035e422e0794705e89f4f1588fa7428921fc68f1805de61ca7fca2cf6c0fd
+intros
+subst_vars
+first | rfl | omega | simp_all <;> omega | grind
+
+-- @goal runtime_descriptor::kind#s18.postcondition.2 sha256:f179cd319e3daf5f1b79624a31c3e0481aa83da14c76581158134fb7ee300c1a
+intro x
+intros
+subst_vars
+have lo : 764 ≤ x := by
+  by_cases hx : x < 764
+  · simp_all
+  · omega
+have h : x = 764 ∨ x = 765 ∨ x = 766 ∨ x = 767 ∨ x = 768 ∨ x = 769 ∨ x = 770 := by omega
+rcases h with h | h | h | h | h | h | h <;> subst x <;> simp_all

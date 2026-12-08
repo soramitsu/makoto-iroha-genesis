@@ -1,0 +1,9 @@
+/// Emit the framed canonical descriptor for a single frozen non-bundle definition.
+/// First construct the event descriptor at index 764 to supply its identity to the interfaces.
+pub fn original(index: usize, event: [u8; 32], out: &mut [u8]) -> Option<usize>;
+/// Hash the exact framed descriptor under the V1 definition identity domain.
+pub fn id(data: &[u8], used: usize, kind: u8) -> Option<[u8; 32]>;
+/// Return the descriptor's compact enum discriminant for its release declaration index.
+pub fn kind(index: usize) -> u8
+    ensures index >= 771 ==> result == 255
+    ensures index < 771 ==> result <= 9;

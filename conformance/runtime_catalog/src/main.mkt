@@ -1,0 +1,106 @@
+fn send(fd: i64, data: &[u8], used: usize) -> bool
+    uses io
+{
+    let mut i: usize = 0;
+    while i < used
+        decreases used - i
+    {
+        let n = os_write(fd, &data, i, used - i);
+        if n <= 0 || n as usize > used - i {
+            return false;
+        }
+        i += n as usize;
+    }
+    true
+}
+fn export(buf: &mut [u8]) -> u8
+    uses io
+{
+    let mut path = [0u8; 1024];
+    let size = os_arg(1, &mut path);
+    if size <= 0 {
+        return 64;
+    }
+    let fd = os_open(&path, size as usize, 1);
+    if fd < 0 {
+        return 7;
+    }
+    let generated = runtime_catalog::build(&mut buf);
+    let catalog = match generated {
+        Some(v) => v,
+        None => {
+            return 9;
+        }
+    };
+    let seed = runtime_descriptor::original(764, [0u8; 32], &mut buf);
+    let total = match seed {
+        Some(v) => v,
+        None => {
+            return 2;
+        }
+    };
+    let event = match runtime_descriptor::id(&buf, total, 3) {
+        Some(v) => v,
+        None => {
+            return 3;
+        }
+    };
+    if runtime_descriptor::id(&buf, total, 4) != None
+        || runtime_descriptor::id(&buf, total - 1, 3) != None {
+        return 12;
+    }
+    buf[total - 1] ^= 1;
+    if runtime_descriptor::id(&buf, total, 3) != None {
+        return 13;
+    }
+    let mut short = [0u8; 48];
+    let refused = runtime_catalog::selection(&catalog, &mut short);
+    if refused != None || runtime_catalog::identity_at(&catalog, 771) != None {
+        return 14;
+    }
+    let mut i: usize = 0;
+    while i < 771
+        decreases 771 - i
+    {
+        let encoded = runtime_catalog::descriptor(&catalog, i, &mut buf);
+        let n = match encoded {
+            Some(v) => v,
+            None => {
+                return 4;
+            }
+        };
+        let id = match runtime_descriptor::id(&buf, n, runtime_descriptor::kind(i)) {
+            Some(v) => v,
+            None => {
+                return 5;
+            }
+        };
+        let key = send(fd, &id, 32);
+        let original = send(fd, &buf, n);
+        if !key || !original {
+            return 6;
+        }
+        i += 1;
+    }
+    let selected = runtime_catalog::selection(&catalog, &mut buf);
+    let size = match selected {
+        Some(v) => v,
+        None => {
+            return 10;
+        }
+    };
+    let ok = send(fd, &buf, size);
+    if !ok {
+        return 11;
+    }
+    if os_close(fd) != 0 {
+        return 8;
+    }
+    0
+}
+
+fn main() -> u8
+    uses io
+{
+    export(&mut scratch_bytes(98304))
+}

@@ -1,0 +1,262 @@
+use payload::Span;
+use catalog_encoding::Writer;
+use catalog_encoding::number;
+use catalog_encoding::field;
+use catalog_encoding::named;
+use catalog_encoding::digest;
+use catalog_encoding::identity;
+use catalog_encoding::word;
+
+fn raw_id(catalog: &Foundation, index: usize) -> [u8; 32] {
+    let mut id = [0u8; 32];
+    if index >= 771 {
+        return id;
+    }
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        id[i] = catalog.ids[32 * index + i];
+        i += 1;
+    }
+    id
+}
+pub fn identity_at(catalog: &Foundation, index: usize) -> Option<[u8; 32]> {
+    if index >= catalog.count || index >= 771 {
+        return None;
+    }
+    Some(raw_id(&catalog, index))
+}
+fn order(catalog: &Foundation, index: usize, id: &[u8; 32]) -> i8 {
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        let b = catalog.ids[32 * index + i];
+        if b < id[i] {
+            return -1;
+        }
+        if b > id[i] {
+            return 1;
+        }
+        i += 1;
+    }
+    0
+}
+fn publish(catalog: &mut Foundation, id: &[u8; 32]) -> bool {
+    let n = catalog.count;
+    if n >= 771 {
+        return false;
+    }
+    let mut lo: usize = 0;
+    let mut hi = n;
+    while lo < hi
+        decreases hi - lo
+    {
+        let m = lo + (hi - lo) / 2;
+        let comparison = order(&catalog, catalog.order[m], &id);
+        if comparison == 0 {
+            return false;
+        }
+        if comparison < 0 {
+            lo = m + 1;
+        } else {
+            hi = m;
+        }
+    }
+    let mut i = n;
+    while i > lo
+        decreases i
+    {
+        catalog.order[i] = catalog.order[i - 1];
+        i -= 1;
+    }
+    catalog.order[lo] = n;
+    i = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        catalog.ids[32 * n + i] = id[i];
+        i += 1;
+    }
+    catalog.count = n + 1;
+    true
+}
+fn selected(index: usize, group: u8) -> bool {
+    let k = runtime_descriptor::kind(index);
+    if group == 128 {
+        return k == 0 || k == 1 || k == 3 || k == 4 || k == 5 || k == 6;
+    }
+    k == group
+}
+fn ids(w: &mut Writer, out: &mut [u8], catalog: &Foundation, group: u8) {
+    let end = w.at;
+    let mut n = catalog.count;
+    let mut count: u64 = 0;
+    while n > 0
+        decreases n
+    {
+        n -= 1;
+        let item = catalog.order[n];
+        if selected(item, group) {
+            let id = raw_id(&catalog, item);
+            identity(&mut w, &mut out, &id);
+            count += 1;
+        }
+    }
+    number(&mut w, &mut out, count, 8);
+    field(&mut w, &mut out, end);
+}
+fn one(w: &mut Writer, out: &mut [u8], catalog: &Foundation, index: usize) {
+    let end = w.at;
+    let id = raw_id(&catalog, index);
+    identity(&mut w, &mut out, &id);
+    number(&mut w, &mut out, 1, 8);
+    field(&mut w, &mut out, end);
+}
+fn bundle(catalog: &Foundation, out: &mut [u8]) -> Option<usize> {
+    if catalog.count < 770 {
+        return None;
+    }
+    let mut w = catalog_encoding::writer(out.len());
+    let end = w.at;
+    let limits = w.at;
+    word(&mut w, &mut out, u16::MAX as u64, 2);
+    word(&mut w, &mut out, u32::MAX as u64, 4);
+    word(&mut w, &mut out, u64::MAX, 8);
+    field(&mut w, &mut out, limits);
+    let services = raw_id(&catalog, 767);
+    identity(&mut w, &mut out, &services);
+    word(&mut w, &mut out, 0, 1);
+    ids(&mut w, &mut out, &catalog, 0);
+    one(&mut w, &mut out, &catalog, 769);
+    ids(&mut w, &mut out, &catalog, 4);
+    one(&mut w, &mut out, &catalog, 764);
+    ids(&mut w, &mut out, &catalog, 2);
+    ids(&mut w, &mut out, &catalog, 2);
+    ids(&mut w, &mut out, &catalog, 2);
+    let code = w.at;
+    let implementation = b"implementation";
+    let module = b"iroha.baseline";
+    let full = Span { start: 0, end: module.len() };
+    let closure = catalog_encoding::closure(&implementation, &module, full);
+    digest(&mut w, &mut out, &closure);
+    named(&mut w, &mut out, &module, full);
+    number(&mut w, &mut out, 0, 4);
+    field(&mut w, &mut out, code);
+    let entry = w.at;
+    ids(&mut w, &mut out, &catalog, 0);
+    number(&mut w, &mut out, 0, 4);
+    field(&mut w, &mut out, entry);
+    field(&mut w, &mut out, end);
+    number(&mut w, &mut out, 1, 4);
+    let desc = b"iroha_data_model::runtime::definition::DefinitionDescriptorV1";
+    catalog_encoding::seal(&w, &mut out, &desc)
+}
+pub fn build(scratch: &mut [u8]) -> Option<Foundation> {
+    let mut catalog = Foundation { ids: [0u8; 24672], order: [0usize; 771], count: 0 };
+    let initial = runtime_descriptor::original(764, [0u8; 32], &mut scratch);
+    let size = match initial {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let event = match runtime_descriptor::id(&scratch, size, 3) {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let mut i: usize = 0;
+    while i < 771
+        decreases 771 - i
+    {
+        let mut encoded: Option<usize> = None;
+        if i == 770 {
+            encoded = bundle(&catalog, &mut scratch);
+        } else {
+            encoded = runtime_descriptor::original(i, event, &mut scratch);
+        }
+        let n = match encoded {
+            Some(v) => v,
+            None => {
+                return None;
+            }
+        };
+        let id = match runtime_descriptor::id(&scratch, n, runtime_descriptor::kind(i)) {
+            Some(v) => v,
+            None => {
+                return None;
+            }
+        };
+        let accepted = publish(&mut catalog, &id);
+        if !accepted {
+            return None;
+        }
+        i += 1;
+    }
+    Some(catalog)
+}
+pub fn descriptor(catalog: &Foundation, index: usize, out: &mut [u8]) -> Option<usize> {
+    if catalog.count != 771 || index >= 771 {
+        return None;
+    }
+    if index == 770 {
+        let n = bundle(&catalog, &mut out);
+        return n;
+    }
+    let event = raw_id(&catalog, 764);
+    runtime_descriptor::original(index, event, &mut out)
+}
+pub fn selection(catalog: &Foundation, out: &mut [u8]) -> Option<usize> {
+    if catalog.count != 771 {
+        return None;
+    }
+    let mut w = catalog_encoding::writer(out.len());
+    word(&mut w, &mut out, 0, 8);
+    word(&mut w, &mut out, 0, 8);
+    let bindings = w.at;
+    let module = raw_id(&catalog, 770);
+    let mut i: usize = 410;
+    let mut buf = [0u8; 1024];
+    while i > 0
+        decreases i
+    {
+        i -= 1;
+        let end = w.at;
+        identity(&mut w, &mut out, &module);
+        let iface = raw_id(&catalog, i);
+        identity(&mut w, &mut out, &iface);
+        let read = runtime_declarations::interface(i, &mut buf);
+        let n = match read {
+            Some(v) => v,
+            None => {
+                return None;
+            }
+        };
+        let mut j: usize = 0;
+        while j < n && buf[j] != 9
+            decreases n - j
+        {
+            j += 1;
+        }
+        if j >= n {
+            return None;
+        }
+        named(&mut w, &mut out, &buf, Span { start: 0, end: j });
+        field(&mut w, &mut out, end);
+    }
+    number(&mut w, &mut out, 410, 8);
+    field(&mut w, &mut out, bindings);
+    ids(&mut w, &mut out, &catalog, 128);
+    ids(&mut w, &mut out, &catalog, 2);
+    let services = raw_id(&catalog, 767);
+    let commitment = raw_id(&catalog, 768);
+    let kernel = raw_id(&catalog, 765);
+    identity(&mut w, &mut out, &services);
+    identity(&mut w, &mut out, &commitment);
+    identity(&mut w, &mut out, &kernel);
+    let name = b"iroha_data_model::runtime::definition::RootSelectionV1";
+    catalog_encoding::seal(&w, &mut out, &name)
+}

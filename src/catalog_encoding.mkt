@@ -1,0 +1,127 @@
+use payload::Layout;
+
+pub fn writer(size: usize) -> Writer {
+    Writer { at: size, ok: true }
+}
+
+pub fn raw(w: &mut Writer, out: &mut [u8], data: &[u8], s: Span) {
+    if !w.ok || w.at > out.len() || s.start > s.end || s.end > data.len() {
+        w.ok = false;
+        return;
+    }
+    let n = s.end - s.start;
+    if n > w.at {
+        w.ok = false;
+        return;
+    }
+    w.at -= n;
+    let mut i: usize = 0;
+    while i < n
+        decreases n - i
+    {
+        out[w.at + i] = data[s.start + i];
+        i += 1;
+    }
+}
+pub fn number(w: &mut Writer, out: &mut [u8], n: u64, width: usize) {
+    if !w.ok || width > 8 || w.at > out.len() || width > w.at {
+        w.ok = false;
+        return;
+    }
+    w.at -= width;
+    let mut i: usize = 0;
+    while i < width
+        decreases width - i
+    {
+        out[w.at + i] = ((n >> ((8 * i) as u32)) & 255) as u8;
+        i += 1;
+    }
+}
+pub fn field(w: &mut Writer, out: &mut [u8], end: usize) {
+    if !w.ok || w.at > end || end > out.len() {
+        w.ok = false;
+        return;
+    }
+    let mut buf = [0u8; 10];
+    let encoded = payload::write_length(&mut buf, 0, Layout::Compact, (end - w.at) as u64);
+    match encoded {
+        Some(n) => {
+            raw(&mut w, &mut out, &buf, Span { start: 0, end: n });
+        }
+        None => {
+            w.ok = false;
+        }
+    }
+}
+pub fn text(w: &mut Writer, out: &mut [u8], data: &[u8], s: Span) {
+    let end = w.at;
+    raw(&mut w, &mut out, &data, s);
+    field(&mut w, &mut out, end);
+}
+pub fn named(w: &mut Writer, out: &mut [u8], data: &[u8], s: Span) {
+    let end = w.at;
+    text(&mut w, &mut out, &data, s);
+    field(&mut w, &mut out, end);
+}
+pub fn word(w: &mut Writer, out: &mut [u8], n: u64, width: usize) {
+    let end = w.at;
+    number(&mut w, &mut out, n, width);
+    field(&mut w, &mut out, end);
+}
+pub fn digest(w: &mut Writer, out: &mut [u8], id: &[u8; 32]) {
+    let end = w.at;
+    raw(&mut w, &mut out, &id, Span { start: 0, end: 32 });
+    field(&mut w, &mut out, end);
+}
+pub fn identity(w: &mut Writer, out: &mut [u8], id: &[u8; 32]) {
+    let end = w.at;
+    digest(&mut w, &mut out, &id);
+    field(&mut w, &mut out, end);
+}
+pub fn schema(w: &mut Writer, out: &mut [u8], data: &[u8], s: Span) {
+    let end = w.at;
+    named(&mut w, &mut out, &data, s);
+    number(&mut w, &mut out, 0, 4);
+    field(&mut w, &mut out, end);
+}
+pub fn seal(w: &Writer, out: &mut [u8], name: &[u8]) -> Option<usize> {
+    if !w.ok || w.at < 40 || w.at > out.len() {
+        return None;
+    }
+    let n = out.len() - w.at;
+    let mut i: usize = 0;
+    while i < n
+        decreases n - i
+    {
+        out[40 + i] = out[w.at + i];
+        i += 1;
+    }
+    let schema = sha256::schema_hash(&name);
+    frame::seal_frame(&mut out, &schema, Layout::Compact, 1, 40 + n)
+}
+pub fn feed(h: &mut blake2::Stream, data: &[u8], s: Span) {
+    if s.start > s.end || s.end > data.len() {
+        return;
+    }
+    let mut i = s.start;
+    while i < s.end
+        decreases s.end - i
+    {
+        let ok = blake2::push(&mut h, data[i]);
+        assert ok;
+        i += 1;
+    }
+}
+pub fn marked(h: &blake2::Stream) -> [u8; 32] {
+    let mut id = blake2::finish(&h);
+    id[31] |= 1;
+    id
+}
+pub fn closure(kind: &[u8], data: &[u8], s: Span) -> [u8; 32] {
+    let domain = b"iroha:runtime:baseline:v1\x00";
+    let mut h = blake2::start();
+    feed(&mut h, &domain, Span { start: 0, end: domain.len() });
+    feed(&mut h, &kind, Span { start: 0, end: kind.len() });
+    feed(&mut h, &data, s);
+    marked(&h)
+}

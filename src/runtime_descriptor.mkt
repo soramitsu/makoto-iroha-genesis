@@ -1,0 +1,268 @@
+use payload::Layout;
+use payload::Span;
+use catalog_encoding::Writer;
+use catalog_encoding::number;
+use catalog_encoding::word;
+use catalog_encoding::field;
+use catalog_encoding::named;
+use catalog_encoding::schema;
+use catalog_encoding::digest;
+use catalog_encoding::identity;
+use catalog_encoding::closure;
+use catalog_encoding::feed;
+use catalog_encoding::marked;
+
+fn all(n: usize) -> Span {
+    Span { start: 0, end: n }
+}
+pub fn kind(index: usize) -> u8 {
+    if index < 410 {
+        return 0;
+    }
+    if index < 656 {
+        return 2;
+    }
+    if index < 764 {
+        return 4;
+    }
+    match index {
+        764 => 3,
+        765 => 9,
+        766 => 6,
+        767 => 7,
+        768 => 8,
+        769 => 5,
+        770 => 1,
+        _ => 255,
+    }
+}
+fn tab(data: &[u8], at: usize, end: usize) -> usize {
+    let mut i = at;
+    while i < end && data[i] != 9
+        decreases end - i
+    {
+        i += 1;
+    }
+    i
+}
+fn interface(w: &mut Writer, out: &mut [u8], buf: &[u8], n: usize, event: [u8; 32]) {
+    let split = tab(&buf, 0, n);
+    if split >= n {
+        w.ok = false;
+        return;
+    }
+    let key = all(split);
+    let op = b"interface";
+    let statement = closure(&op, &buf, key);
+    digest(&mut w, &mut out, &statement);
+    let model = b"native.baseline";
+    named(&mut w, &mut out, &model, all(model.len()));
+    let events = w.at;
+    identity(&mut w, &mut out, &event);
+    number(&mut w, &mut out, 1, 8);
+    field(&mut w, &mut out, events);
+    word(&mut w, &mut out, 0, 8);
+    schema(&mut w, &mut out, &buf, Span { start: split + 1, end: n });
+    named(&mut w, &mut out, &buf, key);
+}
+fn storage(w: &mut Writer, out: &mut [u8], buf: &[u8], n: usize) {
+    let first = tab(&buf, 0, n);
+    if first >= n {
+        w.ok = false;
+        return;
+    }
+    let second = tab(&buf, first + 1, n);
+    if second >= n {
+        w.ok = false;
+        return;
+    }
+    let v = Span { start: second + 1, end: n };
+    let projection = w.at;
+    if n - second > 10 && buf[second + 1] == 115 {
+        let mut i = second + 10;
+        while i < n && buf[i] != 64
+            decreases n - i
+        {
+            i += 1;
+        }
+        if i >= n {
+            w.ok = false;
+            return;
+        }
+        named(&mut w, &mut out, &buf, Span { start: second + 10, end: i });
+        number(&mut w, &mut out, 1, 4);
+    } else {
+        number(&mut w, &mut out, 0, 4);
+    }
+    field(&mut w, &mut out, projection);
+    let op = b"storage";
+    let statement = closure(&op, &buf, all(first));
+    digest(&mut w, &mut out, &statement);
+    word(&mut w, &mut out, 0, 1);
+    schema(&mut w, &mut out, &buf, v);
+    let shape = w.at;
+    if second == first + 1 {
+        number(&mut w, &mut out, 1, 4);
+    } else {
+        schema(&mut w, &mut out, &buf, Span { start: first + 1, end: second });
+        number(&mut w, &mut out, 0, 4);
+    }
+    field(&mut w, &mut out, shape);
+    named(&mut w, &mut out, &buf, all(first));
+}
+fn service(w: &mut Writer, out: &mut [u8], name: &[u8]) {
+    let end = w.at;
+    let label = b"service";
+    let hash = closure(&label, &name, all(name.len()));
+    digest(&mut w, &mut out, &hash);
+    named(&mut w, &mut out, &name, all(name.len()));
+    field(&mut w, &mut out, end);
+}
+fn services(w: &mut Writer, out: &mut [u8]) {
+    let end = w.at;
+    let a = b"recursion";
+    let b = b"queries";
+    let c = b"metering";
+    let d = b"hooks";
+    let e = b"fees";
+    let f = b"events";
+    let g = b"authorization";
+    service(&mut w, &mut out, &a);
+    service(&mut w, &mut out, &b);
+    service(&mut w, &mut out, &c);
+    service(&mut w, &mut out, &d);
+    service(&mut w, &mut out, &e);
+    service(&mut w, &mut out, &f);
+    service(&mut w, &mut out, &g);
+    number(&mut w, &mut out, 7, 8);
+    field(&mut w, &mut out, end);
+}
+pub fn original(index: usize, event: [u8; 32], out: &mut [u8]) -> Option<usize> {
+    let mut w = catalog_encoding::writer(out.len());
+    let mut row = [0u8; 1024];
+    let end = w.at;
+    if index < 410 {
+        let source = runtime_declarations::interface(index, &mut row);
+        match source {
+            Some(n) => {
+                interface(&mut w, &mut out, &row, n, event);
+            }
+            None => {
+                return None;
+            }
+        }
+    } else if index < 656 {
+        let source = runtime_declarations::storage(index - 410, &mut row);
+        match source {
+            Some(n) => {
+                storage(&mut w, &mut out, &row, n);
+            }
+            None => {
+                return None;
+            }
+        }
+    } else if index < 764 {
+        let source = runtime_declarations::permission(index - 656, &mut row);
+        let n = match source {
+            Some(v) => v,
+            None => {
+                return None;
+            }
+        };
+        let json = b"norito:iroha_primitives::json::Json@0.0.2";
+        schema(&mut w, &mut out, &json, all(json.len()));
+        named(&mut w, &mut out, &row, all(n));
+    } else if index == 764 {
+        let codec = b"norito:iroha_data_model::events::data::events::model::DataEvent@0.0.2";
+        let name = b"iroha.events.data.v1";
+        schema(&mut w, &mut out, &codec, all(codec.len()));
+        named(&mut w, &mut out, &name, all(name.len()));
+    } else if index == 765 {
+        let key = b"kernel";
+        let name = b"iroha.kernel.v1";
+        let hash = closure(&key, &name, all(0));
+        digest(&mut w, &mut out, &hash);
+        named(&mut w, &mut out, &name, all(name.len()));
+    } else if index == 766 {
+        let abi = b"\x75\x31\xb4\x5d\xd9\xd7\x9a\xab\xc3\xa0\xf6\x4a\xb3\x0a\x05\x3a\xf8\x47\xdf\xe2\x48\x07\x8c\xff\x83\x9a\xb2\xe1\x4e\x32\x61\xa7";
+        let gas = b"\xaf\x5a\x27\xf5\xfc\x57\xeb\xfb\x9e\xae\x3c\x4f\x8a\x25\x09\x1c\xe7\x8d\x97\xff\x77\x97\xdb\xc3\xb3\x04\xa0\x09\x10\x69\x73\x1f";
+        digest(&mut w, &mut out, &gas);
+        digest(&mut w, &mut out, &abi);
+        word(&mut w, &mut out, 1, 2);
+    } else if index == 767 {
+        services(&mut w, &mut out);
+    } else if index == 768 {
+        let profile = b"iroha:world-state:profile:lthash16:v1\x00";
+        let len = b"\x00\x04\x00\x00\x00\x00\x00\x00";
+        let name = b"iroha.world.lthash16.v1";
+        let mut h = blake2::start();
+        feed(&mut h, &profile, all(profile.len()));
+        feed(&mut h, &len, all(len.len()));
+        let hash = marked(&h);
+        digest(&mut w, &mut out, &hash);
+        named(&mut w, &mut out, &name, all(name.len()));
+    } else if index == 769 {
+        let defaults = runtime_parameters::original(&mut row);
+        let n = match defaults {
+            Some(v) => v,
+            None => {
+                return None;
+            }
+        };
+        let bytes = w.at;
+        catalog_encoding::raw(&mut w, &mut out, &row, all(n));
+        number(&mut w, &mut out, n as u64, 8);
+        field(&mut w, &mut out, bytes);
+        let codec = b"norito:iroha_data_model::parameter::system::model::Parameters@0.0.2";
+        schema(&mut w, &mut out, &codec, all(codec.len()));
+        let label = b"iroha.parameters.v1";
+        named(&mut w, &mut out, &label, all(label.len()));
+    } else {
+        return None;
+    }
+    field(&mut w, &mut out, end);
+    number(&mut w, &mut out, kind(index) as u64, 4);
+    let name = b"iroha_data_model::runtime::definition::DefinitionDescriptorV1";
+    catalog_encoding::seal(&w, &mut out, &name)
+}
+pub fn id(data: &[u8], used: usize, kind: u8) -> Option<[u8; 32]> {
+    if used > data.len() || used < 44 || kind > 10 {
+        return None;
+    }
+    let name = b"iroha_data_model::runtime::definition::DefinitionDescriptorV1";
+    let schema = sha256::schema_hash(&name);
+    let inspected = frame::open_frame(&data, used, &schema, 1);
+    match inspected {
+        Some(v) => {
+            if v.start != 40 || v.layout != Layout::Compact {
+                return None;
+            }
+        }
+        None => {
+            return None;
+        }
+    }
+    if data[40] != kind || data[41] != 0 || data[42] != 0 || data[43] != 0 {
+        return None;
+    }
+    let domain = b"iroha:runtime:definition:v1\x00";
+    let mut h = blake2::start();
+    feed(&mut h, &domain, all(domain.len()));
+    let version = blake2::push(&mut h, 1);
+    let typ = blake2::push(&mut h, kind);
+    if !version || !typ {
+        return None;
+    }
+    let mut i: usize = 0;
+    while i < 8
+        decreases 8 - i
+    {
+        let ok = blake2::push(&mut h, ((used as u64 >> (8 * i) as u32) & 255) as u8);
+        if !ok {
+            return None;
+        }
+        i += 1;
+    }
+    feed(&mut h, &data, all(used));
+    Some(marked(&h))
+}

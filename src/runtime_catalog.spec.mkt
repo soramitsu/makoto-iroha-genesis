@@ -1,0 +1,15 @@
+/// The 771 original identifiers of the foundation. The separate order indexes the
+/// immutable definitions by their derived identifiers for dependency and selection encoding.
+#[derive(Copy)]
+pub struct Foundation {
+    ids: [u8; 24672],
+    order: [usize; 771],
+    count: usize,
+}
+pub fn build(scratch: &mut [u8]) -> Option<Foundation>;
+pub fn identity_at(catalog: &Foundation, index: usize) -> Option<[u8; 32]>
+    ensures index >= catalog.count ==> result == None;
+/// Emit one original descriptor, including the native bundle's complete dependency lists.
+pub fn descriptor(catalog: &Foundation, index: usize, out: &mut [u8]) -> Option<usize>;
+/// Emit the original RootSelectionV1 with sorted installed and active sets and wire-ID bindings.
+pub fn selection(catalog: &Foundation, out: &mut [u8]) -> Option<usize>;

@@ -1,0 +1,23 @@
+use payload::Span;
+/// Build compact fields backwards so nested lengths never require shifting their children.
+#[derive(Copy)]
+pub struct Writer {
+    pub at: usize,
+    pub ok: bool,
+}
+pub fn writer(size: usize) -> Writer
+    ensures result.ok && result.at == size;
+pub fn raw(w: &mut Writer, out: &mut [u8], data: &[u8], s: Span);
+pub fn number(w: &mut Writer, out: &mut [u8], n: u64, width: usize);
+pub fn field(w: &mut Writer, out: &mut [u8], end: usize);
+pub fn text(w: &mut Writer, out: &mut [u8], data: &[u8], s: Span);
+pub fn named(w: &mut Writer, out: &mut [u8], data: &[u8], s: Span);
+pub fn word(w: &mut Writer, out: &mut [u8], n: u64, width: usize);
+pub fn digest(w: &mut Writer, out: &mut [u8], id: &[u8; 32]);
+pub fn identity(w: &mut Writer, out: &mut [u8], id: &[u8; 32]);
+pub fn schema(w: &mut Writer, out: &mut [u8], data: &[u8], s: Span);
+/// Write the canonical frame at offset zero and return its exact used length.
+pub fn seal(w: &Writer, out: &mut [u8], name: &[u8]) -> Option<usize>;
+pub fn feed(h: &mut blake2::Stream, data: &[u8], s: Span);
+pub fn marked(h: &blake2::Stream) -> [u8; 32];
+pub fn closure(kind: &[u8], data: &[u8], s: Span) -> [u8; 32];
