@@ -1,0 +1,170 @@
+use payload::Layout;
+use compact_record::reader;
+use compact_record::field;
+use compact_record::count;
+use compact_record::done;
+use compact_record::variant;
+
+fn collect(data: &[u8], entry: Span, program: &mut Program) -> bool {
+    let envelope = match variant(&data, entry, 0) {
+        Some(s) => s,
+        None => {
+            return false;
+        }
+    };
+    let mut record = reader(&data, envelope);
+    let signature = field(&data, &mut record);
+    let transaction = field(&data, &mut record);
+    let multisig = field(&data, &mut record);
+    if !done(&record) {
+        return false;
+    }
+    let mut tx = reader(&data, transaction);
+    let domain = field(&data, &mut tx);
+    let authority = field(&data, &mut tx);
+    let creation = field(&data, &mut tx);
+    let executor = field(&data, &mut tx);
+    if !tx.ok {
+        return false;
+    }
+    if program.issuer.end == 0 {
+        program.issuer = authority;
+    }
+    let instructions = match variant(&data, executor, 0) {
+        Some(s) => s,
+        None => {
+            return false;
+        }
+    };
+    let mut ops = reader(&data, instructions);
+    let n = count(&data, &mut ops);
+    if !ops.ok || n > program.start.len() - program.count {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < n
+        decreases n - i
+    {
+        let item = field(&data, &mut ops);
+        if !ops.ok {
+            return false;
+        }
+        program.start[program.count] = item.start;
+        program.end[program.count] = item.end;
+        program.call_start[program.count] = transaction.start;
+        program.call_end[program.count] = transaction.end;
+        program.count += 1;
+        i += 1;
+    }
+    done(&ops)
+}
+
+pub fn open(data: &[u8], used: usize, network: [u8; 32]) -> Option<Program> {
+    let frame = match compact_record::signed_block(&data, used) {
+        Some(s) => s,
+        None => {
+            return None;
+        }
+    };
+    let mut block = reader(&data, frame);
+    let signature = field(&data, &mut block);
+    let application = field(&data, &mut block);
+    let mut body = reader(&data, application);
+    let header = field(&data, &mut body);
+    let entries = field(&data, &mut body);
+    if !block.ok || !body.ok {
+        return None;
+    }
+    let mut seq = reader(&data, entries);
+    let n = count(&data, &mut seq);
+    let mut program = Program {
+        count: 0,
+        issuer: Span { start: 0, end: 0 },
+        start: [0usize; 2048],
+        end: [0usize; 2048],
+        call_start: [0usize; 2048],
+        call_end: [0usize; 2048],
+    };
+    if !seq.ok || n == 0 || n > seq.end - seq.at {
+        return None;
+    }
+    let mut i: usize = 0;
+    while i < n
+        decreases n - i
+    {
+        let entry = field(&data, &mut seq);
+        if !seq.ok {
+            return None;
+        }
+        let kept = collect(&data, entry, &mut program);
+        if !kept {
+            return None;
+        }
+        i += 1;
+    }
+    let issuer = match account_id::ed25519_key_at(&data, program.issuer.start, program.issuer.end) {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    if !done(&seq) || !genesis_roster::deployed(&data, used, network, issuer) {
+        return None;
+    }
+    Some(program)
+}
+pub fn instruction(program: &Program, index: usize) -> Option<Span> {
+    if index >= program.count || index >= program.start.len() {
+        return None;
+    }
+    Some(Span { start: program.start[index], end: program.end[index] })
+}
+
+pub fn put_field(data: &[u8], s: Span, out: &mut [u8], at: usize) -> usize {
+    if s.start > s.end || s.end > data.len() || at > out.len() {
+        return usize::MAX;
+    }
+    let n = s.end - s.start;
+    let mut prefix = [0u8; 10];
+    let written = payload::write_length(&mut prefix, 0, Layout::Compact, n as u64);
+    let width = match written {
+        Some(v) => v,
+        None => {
+            return usize::MAX;
+        }
+    };
+    if width > prefix.len() || width > out.len() - at {
+        return usize::MAX;
+    }
+    let dst = at + width;
+    if n > out.len() - dst {
+        return usize::MAX;
+    }
+    let end = dst + n;
+    let mut i: usize = 0;
+    while i < width
+        invariant i <= width
+        invariant end <= out.len()
+        decreases width - i
+    {
+        out[at + i] = prefix[i];
+        i += 1;
+    }
+    i = 0;
+    while i < n
+        invariant i <= n
+        invariant end <= out.len()
+        decreases n - i
+    {
+        out[dst + i] = data[s.start + i];
+        i += 1;
+    }
+    end
+}
+
+pub fn call_body(program: &Program, index: usize) -> Option<Span> {
+    if index >= program.count || index >= program.start.len() {
+        return None;
+    }
+    Some(Span { start: program.call_start[index], end: program.call_end[index] })
+}

@@ -1,0 +1,174 @@
+-- @goal genesis_program::put_field#s15.postcondition.1 sha256:d11dd5e1eb0c6765cc3261ffacf32f6eddf5cde9ea7c034725752e22e95b4eb5
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s15.postcondition.2 sha256:7db842b6f2019f6451b285c378e8c2e9bc61c6a2ffe0b6c6c13c9b46134fe7c2
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s18.overflow.1 sha256:ae14d47f2e2c7125c554fa2813507de8ee796ed0062b22e294bd886358ae92fc
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s21.overflow.1 sha256:1c9c35062b8ca369b1cde7af284b14e161392fbe0906ca457c41799fa7528007
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s26.postcondition.1 sha256:69eea0a08c6c4575c48d9ced11e086dc7172e585a9cc545cfa5f0464397cfab2
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s26.postcondition.2 sha256:2ef84a7cb394ae9e4d19ada363f2cc72fdaed398bc7ea84d07561f02d3cf455c
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s33.overflow.1 sha256:1534ab15997f996629630d0f7152d0c65b545aa5340cccd8aaf4fef97182fb4f
+intros
+subst_vars
+grind [Makoto.Seq.len_update]
+
+-- @goal genesis_program::put_field#s37.postcondition.1 sha256:6526f92deb91a2b39f9c5822d640807c18b15c4b953d769df9d6ed5c0a3375e8
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s37.postcondition.2 sha256:ac81cb49877cd5a3ac8c2211b6eac2f4c47b636414084898c7273a1fefdc1f9b
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s38.overflow.1 sha256:b9382feec548d832e745f184abbdfdcf9eb951ad97a32a39b2a64db5c9301c4c
+intros
+subst_vars
+grind [Makoto.Seq.len_update]
+
+-- @goal genesis_program::put_field#s40.overflow.1 sha256:8d787b2a3875a1a83335ba6372d2bde5ef6dcb4dcc74ec0f1c8fe75aa715618d
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s43.postcondition.1 sha256:6b4896daafaf9ae60175cfe62ce5d8bc00896f5ac5246dd5bf08c8bf697eae69
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s43.postcondition.2 sha256:df87f6f168e9c53a5c83435cbcde59e1d2dad2f973878bdeaa3bb7c524fce9f8
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s44.overflow.1 sha256:83a8cc71ec262ad1453dd4c831bb40675644c991cce2c41ddc673d5a31b2a9c6
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s46.invariant_entry.1 sha256:c721017d6a15c7329390e01a5a925eb31db8fb3c1db2e52ab02e90ede4018d70
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s46.invariant_entry.2 sha256:7f7c91ecd94d4aac8670288803414f67b0c8911505a50f7abc21633918fa6f5b
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s46.invariant_preserved.1 sha256:1b3bd1831b8196ce8a85a472ad0ae0153ab53e0bb23f6c497867916fafb73eaa
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s46.invariant_preserved.2 sha256:dfc6086c540d12d0d0eade57113c3b5e36460d02f74eb2734b18332329922b65
+intros
+subst_vars
+grind [Makoto.Seq.len_update]
+
+-- @goal genesis_program::put_field#s46.termination.1 sha256:b1f9d72b786077430654d222652cac6855364eaf2790ab82a577e3394ffea4bf
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s48.overflow.1 sha256:164f39bf70d89839b61a5cc395500a3ee674b1afdf44972c9c05517cfa8b7686
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s49.bounds.1 sha256:d38e76b54855d9cbefdeb2e4eb5fc3b06bf67a389ce959dec801ac7bb25dee6b
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s50.bounds.1 sha256:b707e1e6ce8ea39d195563b9fd105182a61b5231ce33e75e53d67f482f5ce94d
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s54.overflow.1 sha256:e5641ea9512162cb5d75983638d7521d575cd8266e05635f2d1390cb36f3d8cd
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s57.invariant_entry.1 sha256:b93f4ece686127435b3ca849cb236fab34c2ee1c020d4c3558e21d5446be42a0
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s57.invariant_entry.2 sha256:ee3cd07d3b26cb29743d1fdfab781a677ba772965e5f23f10233c94eb9100b23
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s57.invariant_preserved.1 sha256:31bc5c43d55273cc5a8452d18fbb93a8e6424526f109f9fab1a60965172b214d
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s57.invariant_preserved.2 sha256:8154ae15770aafe961796b65a17abdf231db27da3d2da2663c395d3e452e6c28
+intros
+subst_vars
+grind [Makoto.Seq.len_update]
+
+-- @goal genesis_program::put_field#s57.termination.1 sha256:39b892282aa43f4d802ceae6f300b7dd9f79cffbb611b1a103d9af62feac1dc5
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s59.overflow.1 sha256:d445b2c9da35ea309b741aeec40aef406d67472fa373c18f97d43f1951c89ea0
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s60.bounds.1 sha256:0365c12c32cd3daa8711e782c26b3fef41235a881047c2b47674b6062d8249fa
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s62.overflow.1 sha256:9504ebedd5b00753861d9f63329919715efdcc0dd8da8613659b7972421a681b
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s63.bounds.1 sha256:d099f4562db9fdfd7ef8efa065555d55811af4f9dd2bf9fc8ce7ef22975eaba3
+intros
+subst_vars
+grind [Makoto.Seq.len_update]
+
+-- @goal genesis_program::put_field#s67.overflow.1 sha256:d640e6a84941cb2b42c6814fe808f950f8d1956bb9c354da9120c54f121819bb
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s69.postcondition.1 sha256:e2754bcbde30e9a5be108de147d524cb66d9fc2f972385d6dee030428883298c
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega
+
+-- @goal genesis_program::put_field#s69.postcondition.2 sha256:020f54e01ad65302114d5a564bb1bd7d0676e8972ba17753576af68150636507
+intros
+subst_vars
+first | rfl | contradiction | omega | simp_all <;> omega

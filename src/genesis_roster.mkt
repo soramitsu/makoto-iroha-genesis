@@ -322,10 +322,14 @@ fn signed_entries(wire: &[u8], inputs: Span, root: [u8; 32]) -> bool {
 fn inspect(
     wire: &[u8],
     used: usize,
-    expected_sha256: [u8; 32],
+    expected: [u8; 32],
+    trusted_header: bool,
     issuer: Option<[u8; 32]>,
 ) -> Option<Roster> {
-    if used > wire.len() || used < 41 || used > 8388608 || !pinned(&wire, used, expected_sha256) {
+    if used > wire.len()
+        || used < 41
+        || used > 8388608
+        || (!trusted_header && !pinned(&wire, used, expected)) {
         return None;
     }
     let block = match compact_record::signed_block(&wire, used) {
@@ -365,7 +369,8 @@ fn inspect(
     let mut hdr = reader(&wire, header);
     let height = field(&wire, &mut hdr);
     let parent = field(&wire, &mut hdr);
-    if !root.ok
+    if (trusted_header && identity.hash != expected)
+        || !root.ok
         || !hdr.ok
         || compact_record::word(&wire, height, 8) != Some(1u64)
         || parent.end - parent.start != 1
@@ -374,8 +379,8 @@ fn inspect(
     }
     match issuer {
         Some(key) => {
-            if certificate.end - certificate.start != 1
-                || wire[certificate.start] != 0
+            if (!trusted_header
+                && (certificate.end - certificate.start != 1 || wire[certificate.start] != 0))
                 || !signed_header(&wire, signatures, &key, &identity.hash)
                 || !signed_entries(&wire, inputs, identity.entry_root) {
                 return None;
@@ -415,7 +420,7 @@ fn inspect(
 }
 
 pub fn read(wire: &[u8], used: usize, expected_sha256: [u8; 32]) -> Option<Roster> {
-    inspect(&wire, used, expected_sha256, None)
+    inspect(&wire, used, expected_sha256, false, None)
 }
 
 pub fn read_issued(
@@ -424,7 +429,7 @@ pub fn read_issued(
     expected_sha256: [u8; 32],
     signer: [u8; 32],
 ) -> Option<Roster> {
-    inspect(&wire, used, expected_sha256, Some(signer))
+    inspect(&wire, used, expected_sha256, false, Some(signer))
 }
 
 #[test]
@@ -435,4 +440,11 @@ fn refuses_truncated_and_unpinned_genesis() {
     let invalid = read(&zero, 64, sha2::digest(&zero));
     let mismatch = missing == None && wrong == None && invalid == None;
     assert mismatch;
+}
+
+pub fn deployed(wire: &[u8], used: usize, network: [u8; 32], signer: [u8; 32]) -> bool {
+    match inspect(&wire, used, network, true, Some(signer)) {
+        Some(value) => value.count > 0,
+        None => false,
+    }
 }

@@ -1,0 +1,289 @@
+use payload::Span;
+use payload::Layout;
+use compact_record::reader;
+use compact_record::field;
+use compact_record::variant;
+use compact_record::done;
+
+struct Collected {
+    start: [usize; 45],
+    end: [usize; 45],
+    count: usize,
+    keys: [usize; 128],
+    names: [usize; 128],
+    values: [usize; 128],
+}
+
+fn cmp(data: &[u8], a: Span, b: Span) -> i32 {
+    let n = if a.end - a.start < b.end - b.start { a.end - a.start } else { b.end - b.start };
+    let mut i: usize = 0;
+    while i < n
+        decreases n - i
+    {
+        if data[a.start + i] < data[b.start + i] {
+            return -1;
+        }
+        if data[a.start + i] > data[b.start + i] {
+            return 1;
+        }
+        i += 1;
+    }
+    if a.end - a.start == b.end - b.start {
+        0
+    } else if a.end - a.start < b.end - b.start {
+        -1
+    } else {
+        1
+    }
+}
+fn custom(data: &[u8], s: Span, group: &mut Collected) -> bool {
+    let mut r = reader(&data, s);
+    let key = field(&data, &mut r);
+    let value = field(&data, &mut r);
+    let mut name = reader(&data, key);
+    let text = field(&data, &mut name);
+    let raw = match payload::read_string(&data, text.start, text.end, Layout::Compact) {
+        Some(v) => v,
+        None => {
+            return false;
+        }
+    };
+    if !done(&r) || !done(&name) || raw.start >= raw.end || raw.end != text.end {
+        return false;
+    }
+    let mut i: usize = 0;
+    let mut order: i32 = 1;
+    while i < group.count && order > 0
+        decreases 2 * (group.count - i) + if order > 0 { 1 } else { 0 }
+    {
+        order = cmp(&data, raw, Span { start: group.names[2 * i], end: group.names[2 * i + 1] });
+        if order > 0 {
+            i += 1;
+        }
+    }
+    if order != 0 {
+        if group.count >= 64 {
+            return false;
+        }
+        let mut j = group.count;
+        while j > i
+            decreases j - i
+        {
+            let a = 2 * j;
+            let b = a - 2;
+            group.keys[a] = group.keys[b];
+            group.keys[a + 1] = group.keys[b + 1];
+            group.names[a] = group.names[b];
+            group.names[a + 1] = group.names[b + 1];
+            group.values[a] = group.values[b];
+            group.values[a + 1] = group.values[b + 1];
+            j -= 1;
+        }
+        group.count += 1;
+    }
+    group.keys[2 * i] = key.start;
+    group.keys[2 * i + 1] = key.end;
+    group.names[2 * i] = raw.start;
+    group.names[2 * i + 1] = raw.end;
+    group.values[2 * i] = s.start;
+    group.values[2 * i + 1] = s.end;
+    true
+}
+fn collect(data: &[u8], wrapped: Span, group: &mut Collected) -> bool {
+    let id = b"\x13iroha.set_parameter";
+    let name = b"iroha_data_model::isi::transparent::SetParameter";
+    let record = match transfer_input::typed_box(&data, wrapped, &id, &name) {
+        Some(v) => v,
+        None => {
+            return true;
+        }
+    };
+    let mut r = reader(&data, record);
+    let inner = field(&data, &mut r);
+    if !done(&r) {
+        return false;
+    }
+    let g = match payload::read_tag(&data, inner.start, inner.end, Layout::Compact) {
+        Some(v) => v.value,
+        None => {
+            return false;
+        }
+    };
+    if g > 5 {
+        return false;
+    }
+    let s = match variant(&data, inner, g as u32) {
+        Some(v) => v,
+        None => {
+            return false;
+        }
+    };
+    if g == 5 {
+        let ok = custom(&data, s, &mut group);
+        return ok;
+    }
+    let k = match payload::read_tag(&data, s.start, s.end, Layout::Compact) {
+        Some(v) => v.value,
+        None => {
+            return false;
+        }
+    };
+    let lengths = [8u64, 4, 9, 5, 5];
+    if k >= lengths[g as usize] {
+        return false;
+    }
+    let v = match variant(&data, s, k as u32) {
+        Some(v) => v,
+        None => {
+            return false;
+        }
+    };
+    let index = (g * 9 + k) as usize;
+    group.start[index] = v.start;
+    group.end[index] = v.end;
+    true
+}
+fn scalar(out: &mut [u8], at: usize, value: u64) -> usize {
+    let next = payload::write_length(&mut out, at, Layout::Compact, 8);
+    let p = match next {
+        Some(v) => v,
+        None => {
+            return usize::MAX;
+        }
+    };
+    let end = payload::write_word(&mut out, p, 8, value);
+    match end {
+        Some(v) => v,
+        None => usize::MAX,
+    }
+}
+fn write_group(data: &[u8], group: &Collected, g: usize, cadence: u64, out: &mut [u8]) -> usize {
+    let counts = [13usize, 4, 9, 5, 5];
+    let mut at: usize = 0;
+    let mut i: usize = 0;
+    while i < counts[g]
+        decreases counts[g] - i
+    {
+        if g == 0 && (i == 0 || (i >= 3 && i <= 6)) {
+            if i == 6 {
+                // One BlsNormal Algorithm V1 ordinal, in a Norito Vec.
+                let allowed = b"\x01\x00\x00\x00\x00\x00\x00\x00\x04\x02\x00\x00\x00";
+                at = genesis_program::put_field(
+                    &allowed,
+                    Span { start: 0, end: allowed.len() },
+                    &mut out,
+                    at,
+                );
+            } else {
+                let value = if i == 0 {
+                    cadence
+                } else if i == 3 {
+                    1u64
+                } else if i == 4 {
+                    8u64
+                } else {
+                    0u64
+                };
+                at = scalar(&mut out, at, value);
+            }
+        } else {
+            let k = if g != 0 { i } else if i <= 2 { i - 1 } else { i - 5 };
+            let index = 9 * g + k;
+            if group.end[index] == 0 {
+                return usize::MAX;
+            }
+            at = genesis_program::put_field(
+                &data,
+                Span { start: group.start[index], end: group.end[index] },
+                &mut out,
+                at,
+            );
+        }
+        if at == usize::MAX {
+            return at;
+        }
+        i += 1;
+    }
+    at
+}
+pub fn derive(data: &[u8], used: usize, program: &Program, out: &mut [u8]) -> Option<usize> {
+    let handshake = match genesis_consensus::read(&data, used) {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let mut group = Collected {
+        start: [0usize; 45],
+        end: [0usize; 45],
+        count: 0,
+        keys: [0usize; 128],
+        names: [0usize; 128],
+        values: [0usize; 128],
+    };
+    let mut i: usize = 0;
+    while i < program.count
+        decreases program.count - i
+    {
+        let op = match genesis_program::instruction(&program, i) {
+            Some(v) => v,
+            None => {
+                return None;
+            }
+        };
+        let ok = collect(&data, op, &mut group);
+        if !ok {
+            return None;
+        }
+        i += 1;
+    }
+    let order = [0usize, 1, 2, 4, 3];
+    let mut at: usize = 0;
+    let mut scratch = [0u8; 32768];
+    i = 0;
+    while i < order.len()
+        decreases order.len() - i
+    {
+        let n = write_group(&data, &group, order[i], handshake.block_cadence_ms, &mut scratch);
+        if n == usize::MAX {
+            return None;
+        }
+        at = genesis_program::put_field(&scratch, Span { start: 0, end: n }, &mut out, at);
+        if at == usize::MAX {
+            return None;
+        }
+        i += 1;
+    }
+    if group.count > 0 {
+        let w = payload::write_count(&mut scratch, 0, Layout::Compact, group.count as u64);
+        let mut n = match w {
+            Some(v) => v,
+            None => {
+                return None;
+            }
+        };
+        i = 0;
+        while i < group.count
+            decreases group.count - i
+        {
+            n = genesis_program::put_field(
+                &data,
+                Span { start: group.keys[2 * i], end: group.keys[2 * i + 1] },
+                &mut scratch,
+                n,
+            );
+            n = genesis_program::put_field(
+                &data,
+                Span { start: group.values[2 * i], end: group.values[2 * i + 1] },
+                &mut scratch,
+                n,
+            );
+            if n == usize::MAX {
+                return None;
+            }
+            i += 1;
+        }
+        at = genesis_program::put_field(&scratch, Span { start: 0, end: n }, &mut out, at);
+    }
+    if at == usize::MAX { None } else { Some(at) }
+}

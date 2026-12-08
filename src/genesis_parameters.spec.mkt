@@ -1,0 +1,6 @@
+use genesis_program::Program;
+/// Apply the ordinary V1 genesis parameter setters in signed order to a complete bootstrap.
+/// The signed handshake supplies its block cadence. The immutable key-management fields
+/// use the stock V1 defaults, and custom parameter values are ordered by their decoded Name.
+/// Refuse incomplete system parameter groups or more than 64 distinct custom parameters.
+pub fn derive(data: &[u8], used: usize, program: &Program, out: &mut [u8]) -> Option<usize>;

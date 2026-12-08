@@ -1,0 +1,25 @@
+use payload::Span;
+
+/// Ordered original instruction locations from the deployed, issuer-signed H1 application.
+/// The bound is a local admission limit for independent ledger bootstrap.
+#[derive(Copy)]
+pub struct Program {
+    pub count: usize,
+    pub issuer: Span,
+    start: [usize; 2048],
+    end: [usize; 2048],
+    call_start: [usize; 2048],
+    call_end: [usize; 2048],
+}
+pub fn open(data: &[u8], used: usize, network: [u8; 32]) -> Option<Program>;
+pub fn instruction(program: &Program, index: usize) -> Option<Span>
+    ensures index >= program.count ==> result == None;
+
+/// Write one compact length-prefixed field using the exact original payload bytes.
+/// Returns usize::MAX for an incomplete source span or insufficient output space.
+pub fn put_field(data: &[u8], s: Span, out: &mut [u8], at: usize) -> usize
+    ensures result != usize::MAX ==> result <= out.len()
+    ensures result == usize::MAX ==> out == old(out);
+
+/// Bare original TransactionPayload identifying the signed execution that owns this instruction.
+pub fn call_body(program: &Program, index: usize) -> Option<Span>;

@@ -20,3 +20,9 @@ pub fn read_issued(
     expected_sha256: [u8; 32],
     signer: [u8; 32],
 ) -> Option<Roster>;
+
+/// Authenticate the signed height-one application against its deployed header identity.
+/// The header's transaction root authenticates the selected issuer. All envelopes, the block
+/// signature and the registered BLS proofs must verify under that same signed application.
+/// The result and certificate of a Kura carrier are outside this projection.
+pub fn deployed(wire: &[u8], used: usize, network: [u8; 32], signer: [u8; 32]) -> bool;
