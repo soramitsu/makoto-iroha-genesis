@@ -159,7 +159,13 @@ fn operation(wire: &[u8], op: Span, roster: &mut Roster) -> bool {
     insert(&mut roster, &key, &pop)
 }
 
-fn entry(wire: &[u8], row: Span, roster: &mut Roster, issuer: Option<[u8; 32]>) -> bool {
+fn entry(
+    wire: &[u8],
+    row: Span,
+    roster: &mut Roster,
+    issuer: Option<[u8; 32]>,
+    current: bool,
+) -> bool {
     let tag = match payload::read_tag(&wire, row.start, row.end, Layout::Compact) {
         Some(v) => v,
         None => {
@@ -179,6 +185,12 @@ fn entry(wire: &[u8], row: Span, roster: &mut Roster, issuer: Option<[u8; 32]>) 
     let signature = field(&wire, &mut e);
     let body = field(&wire, &mut e);
     let multisig = field(&wire, &mut e);
+    if current {
+        let witness = field(&wire, &mut e);
+        if witness.start == witness.end {
+            return false;
+        }
+    }
     if !done(&e) {
         return false;
     }
@@ -192,7 +204,21 @@ fn entry(wire: &[u8], row: Span, roster: &mut Roster, issuer: Option<[u8; 32]>) 
     }
     match issuer {
         Some(signer) => {
-            if account_id::ed25519_key_at(&wire, authority.start, authority.end) != Some(signer) {
+            if current {
+                // signed_entries already authenticated this witness against the
+                // payload's AccountId. Bind the ID to the independent issuer.
+                let expected = account_commitment::single_id(0, &signer, 0, signer.len());
+                let actual = account_commitment::read(
+                    &wire,
+                    authority.start,
+                    authority.end,
+                    Layout::Compact,
+                );
+                if expected == None || actual != expected {
+                    return false;
+                }
+            } else if account_id::ed25519_key_at(&wire, authority.start, authority.end)
+                != Some(signer) {
                 return false;
             }
         },
@@ -301,11 +327,16 @@ fn signed_header(wire: &[u8], sigs: Span, key: &[u8; 32], identity: &[u8; 32]) -
     ed25519_dalek::verify_prime_order(&key, &bytes, &identity)
 }
 
-fn signed_entries(wire: &[u8], inputs: Span, root: [u8; 32]) -> bool {
+fn signed_entries(wire: &[u8], inputs: Span, root: [u8; 32], current: bool) -> bool {
     if root == [0u8; 32] {
         return false;
     }
-    let mut entries = block_entries::start(Deployment { genesis: true, network: [0u8; 32] });
+    let deployment = Deployment { genesis: true, network: [0u8; 32] };
+    let mut entries = if current {
+        block_entries::start_current(deployment)
+    } else {
+        block_entries::start(deployment)
+    };
     let mut at = inputs.start;
     while at < inputs.end
         decreases inputs.end - at
@@ -317,6 +348,7 @@ fn signed_entries(wire: &[u8], inputs: Span, root: [u8; 32]) -> bool {
         at += 1;
     }
     block_entries::matches_root(&entries, Some(root))
+        && (!current || block_entries::typed_current(&wire, inputs.start, inputs.end))
 }
 
 fn inspect(
@@ -325,6 +357,7 @@ fn inspect(
     expected: [u8; 32],
     trusted_header: bool,
     issuer: Option<[u8; 32]>,
+    current: bool,
 ) -> Option<Roster> {
     if used > wire.len()
         || used < 41
@@ -380,9 +413,10 @@ fn inspect(
     match issuer {
         Some(key) => {
             if (!trusted_header
+                && !current
                 && (certificate.end - certificate.start != 1 || wire[certificate.start] != 0))
                 || !signed_header(&wire, signatures, &key, &identity.hash)
-                || !signed_entries(&wire, inputs, identity.entry_root) {
+                || !signed_entries(&wire, inputs, identity.entry_root, current) {
                 return None;
             }
         },
@@ -407,7 +441,7 @@ fn inspect(
         if !rows.ok {
             return None;
         }
-        let accepted = entry(&wire, row, &mut roster, issuer);
+        let accepted = entry(&wire, row, &mut roster, issuer, current);
         if !accepted {
             return None;
         }
@@ -420,7 +454,7 @@ fn inspect(
 }
 
 pub fn read(wire: &[u8], used: usize, expected_sha256: [u8; 32]) -> Option<Roster> {
-    inspect(&wire, used, expected_sha256, false, None)
+    inspect(&wire, used, expected_sha256, false, None, false)
 }
 
 pub fn read_issued(
@@ -429,7 +463,7 @@ pub fn read_issued(
     expected_sha256: [u8; 32],
     signer: [u8; 32],
 ) -> Option<Roster> {
-    inspect(&wire, used, expected_sha256, false, Some(signer))
+    inspect(&wire, used, expected_sha256, false, Some(signer), false)
 }
 
 #[test]
@@ -455,8 +489,17 @@ pub fn deployed_roster(
     network: [u8; 32],
     signer: [u8; 32],
 ) -> Option<Roster> {
-    match inspect(&wire, used, network, true, Some(signer)) {
+    match inspect(&wire, used, network, true, Some(signer), false) {
         Some(value) => if value.count > 0 { Some(value) } else { None },
         None => None,
     }
+}
+
+pub fn read_current_issued(
+    wire: &[u8],
+    used: usize,
+    expected_sha256: [u8; 32],
+    signer: [u8; 32],
+) -> Option<Roster> {
+    inspect(&wire, used, expected_sha256, false, Some(signer), true)
 }
