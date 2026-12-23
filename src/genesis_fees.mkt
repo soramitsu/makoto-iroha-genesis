@@ -6,12 +6,19 @@ struct Cursor {
     at: usize,
     end: usize,
 }
-fn take(d: &[u8], r: &mut Cursor, expected: &[u8]) -> bool {
+fn take(d: &[u8], r: &mut Cursor, expected: &[u8]) -> bool
+    requires r.end <= d.len()
+    ensures r.end == old(r).end
+    ensures result ==> r.at == old(r).at + expected.len() && r.at <= r.end
+    ensures !result ==> r.at == old(r).at
+{
     if r.at > r.end || expected.len() > r.end - r.at {
         return false;
     }
     let mut i: usize = 0;
     while i < expected.len()
+        invariant i <= expected.len() && r.at <= r.end && expected.len() <= r.end - r.at
+        invariant r.end <= d.len() && r.at == old(r).at && r.end == old(r).end
         decreases expected.len() - i
     {
         if d[r.at + i] != expected[i] {
@@ -22,13 +29,23 @@ fn take(d: &[u8], r: &mut Cursor, expected: &[u8]) -> bool {
     r.at += expected.len();
     true
 }
-fn string(d: &[u8], r: &mut Cursor) -> Option<Span> {
+fn string(d: &[u8], r: &mut Cursor) -> Option<Span>
+    requires r.end <= d.len()
+    ensures r.end == old(r).end
+    ensures match result {
+        Some(s) => old(r).at + 2 <= r.at && r.at <= r.end
+            && old(r).at < s.start && s.start <= s.end && s.end < r.at,
+        None => old(r).at <= r.at,
+    }
+{
     if r.at >= r.end || d[r.at] != 34 {
         return None;
     }
     r.at += 1;
     let start = r.at;
     while r.at < r.end && d[r.at] != 34
+        invariant start <= r.at && r.at <= r.end && r.end <= d.len()
+        invariant start == old(r).at + 1 && r.end == old(r).end
         decreases r.end - r.at
     {
         // Every supported scalar has a canonical unescaped representation.
@@ -44,7 +61,14 @@ fn string(d: &[u8], r: &mut Cursor) -> Option<Span> {
     r.at += 1;
     Some(Span { start: start, end: end })
 }
-fn money(d: &[u8], r: &mut Cursor, key: &[u8]) -> Option<Quantity> {
+fn money(d: &[u8], r: &mut Cursor, key: &[u8]) -> Option<Quantity>
+    requires r.end <= d.len()
+    ensures r.end == old(r).end && old(r).at <= r.at
+    ensures match result {
+        Some(_) => old(r).at + key.len() + 2 <= r.at && r.at <= r.end,
+        None => true,
+    }
+{
     let ok = take(&d, &mut r, &key);
     if !ok {
         return None;
@@ -55,7 +79,14 @@ fn money(d: &[u8], r: &mut Cursor, key: &[u8]) -> Option<Quantity> {
         None => None,
     }
 }
-fn account(d: &[u8], r: &mut Cursor, network: u16) -> Option<[u8; 32]> {
+fn account(d: &[u8], r: &mut Cursor, network: u16) -> Option<[u8; 32]>
+    requires r.end <= d.len()
+    ensures r.end == old(r).end && old(r).at <= r.at
+    ensures match result {
+        Some(_) => old(r).at + 2 <= r.at && r.at <= r.end,
+        None => true,
+    }
+{
     let read = string(&d, &mut r);
     let s = match read {
         Some(v) => v,
@@ -98,7 +129,14 @@ struct Fields {
     per_instruction: Quantity,
     per_gas: Quantity,
 }
-fn fields(d: &[u8], json: Span, network: u16) -> Option<Fields> {
+fn fields(d: &[u8], json: Span, network: u16) -> Option<Fields>
+    ensures match result {
+        // {"base_fee":"…" then ,"fee_asset_id": at least: 12 + 2 + 16 bytes.
+        Some(f) => json.start + 30 <= json.end && json.end <= d.len()
+            && json.start <= f.exempt.start && f.exempt.start <= f.exempt.end && f.exempt.end <= json.end,
+        None => true,
+    }
+{
     if json.start > json.end || json.end > d.len() {
         return None;
     }
@@ -186,6 +224,8 @@ fn fields(d: &[u8], json: Span, network: u16) -> Option<Fields> {
     let mut n: usize = 0;
     let mut prior = [0u8; 32];
     while r.at < r.end && d[r.at] != 93
+        invariant start <= r.at && start + n <= r.at && r.at <= r.end
+        invariant r.end == json.end && json.end <= d.len() && json.start + 30 <= start
         decreases r.end - r.at
     {
         if n != 0 {
@@ -277,9 +317,17 @@ pub fn policy(wire: &[u8], json: Span, discriminant: u16, out: &mut [u8]) -> Opt
     let mut r = Cursor { at: f.exempt.start, end: f.exempt.end };
     let mut i: usize = 0;
     while i < f.count
+        invariant r.at <= r.end && r.end == f.exempt.end && f.exempt.end <= json.end
+        invariant json.end <= wire.len() && json.start + 30 <= json.end
         decreases f.count - i
     {
         if i != 0 {
+            // Skip the separator. At the end of the span account() could only refuse
+            // (its Some case needs two bytes), so refusing here is the same outcome,
+            // and the bound on the step no longer rests on the length of the wire.
+            if r.at >= r.end {
+                return None;
+            }
             r.at += 1;
         }
         let v = account(&wire, &mut r, discriminant);

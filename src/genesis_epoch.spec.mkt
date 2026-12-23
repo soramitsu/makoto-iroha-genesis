@@ -3,10 +3,20 @@ use da_manifest::DaLayout;
 
 /// Derive the canonical generation-zero context from the verified roster and signed
 /// NPoS parameters. The caller authenticates the supplied deployment and election.
-pub fn npos_context(roster: &Roster, layout: DaLayout, last: u64, seed: [u8; 32]) -> Option<[u8; 32]>;
+/// Refused (None) for a zero last height, an all-zero seed, a network hash without the
+/// low bit of its last byte set, or a roster that is not a Global production size.
+#[contract_model("sha256:9e280fb188b549ee55636c5dad02a1f0e51cb8a5f4771f4c62e051cf92c224ea")]
+pub fn npos_context(roster: &Roster, layout: DaLayout, last: u64, seed: [u8; 32]) -> Option<[u8; 32]>
+    ensures (last == 0 || seed == [0u8; 32] || (roster.header_hash[31] & 1) == 0
+        || !(4 <= roster.count && roster.count <= 31 && roster.count % 3 == 1)) ==> result == None;
 /// Derive the fixed permissioned genesis interval and network-specific leader seed
 /// when hashing the initial permissioned context. The caller authenticates its inputs.
-pub fn permissioned_context(roster: &Roster, layout: DaLayout) -> Option<[u8; 32]>;
+/// Refused (None) for a network hash without the low bit of its last byte set or a roster
+/// that is not a Global production size. The pure model decides the layout cases.
+#[contract_model("sha256:2a55c2c068ef3d5d21fcd4da4eb7fbd885a652a4706493e24a6ce356277dee18")]
+pub fn permissioned_context(roster: &Roster, layout: DaLayout) -> Option<[u8; 32]>
+    ensures ((roster.header_hash[31] & 1) == 0
+        || !(4 <= roster.count && roster.count <= 31 && roster.count % 3 == 1)) ==> result == None;
 
 /// The Global generation-zero signing context and its inclusive last height.
 #[derive(Copy)]
@@ -16,7 +26,11 @@ pub struct GlobalEpoch {
 }
 /// Reconstruct the initial Global signing context using the roster and the policy
 /// decoded from the same operator-pinned signed genesis original.
-pub fn global(roster: &Roster, policy: &genesis_consensus::Initial) -> Option<GlobalEpoch>;
+/// Refused (None) for an independent data space or a roster that is not a Global
+/// production size, or whose network hash lacks the low bit of its last byte.
+pub fn global(roster: &Roster, policy: &genesis_consensus::Initial) -> Option<GlobalEpoch>
+    ensures (policy.handshake.dataspace_id != 0 || (roster.header_hash[31] & 1) == 0
+        || !(4 <= roster.count && roster.count <= 31 && roster.count % 3 == 1)) ==> result == None;
 
 /// Location of the bare epoch in the caller's canonical signed-context frame.
 #[derive(Copy)]
@@ -27,4 +41,50 @@ pub struct EncodedGlobal {
 /// Write the canonical Global generation-zero frame into a caller-owned buffer.
 /// Eight KiB suffices for every supported committee. Use only a successful result.
 /// The original bare context occupies payload.start..payload.end in the same buffer.
-pub fn encode_global(roster: &Roster, policy: &genesis_consensus::Initial, out: &mut [u8]) -> Option<EncodedGlobal>;
+/// Refused (None) under the same conditions as global(); an independent data space is
+/// refused before anything is written.
+pub fn encode_global(roster: &Roster, policy: &genesis_consensus::Initial, out: &mut [u8]) -> Option<EncodedGlobal>
+    ensures (policy.handshake.dataspace_id != 0 || (roster.header_hash[31] & 1) == 0
+        || !(4 <= roster.count && roster.count <= 31 && roster.count % 3 == 1)) ==> result == None
+    ensures policy.handshake.dataspace_id != 0 ==> out == old(out);
+
+const UNSET_NETWORK: Roster = Roster { header_hash: [0u8; 32], count: 4, keys: [0u8; 1488], proofs: [0u8; 2976] };
+const FOUR: Roster = Roster { header_hash: [1u8; 32], count: 4, keys: [0u8; 1488], proofs: [0u8; 2976] };
+const LAYOUT: DaLayout = DaLayout {
+    chunk_size: 262144, data_shards: 4, parity_shards: 2, max_payload: 16777216, max_chunks: 1024,
+};
+const DATASPACE: genesis_consensus::Initial = genesis_consensus::Initial {
+    handshake: genesis_consensus::Metadata {
+        npos: false,
+        block_cadence_ms: 0,
+        wire_protocol_version: 0,
+        consensus_fingerprint: [0u8; 32],
+        layout: LAYOUT,
+        nexus_amx_context_hash: [0u8; 32],
+        execution_policy_hash: [0u8; 32],
+        dataspace_id: 1,
+        parent_network: [0u8; 32],
+    },
+    election: genesis_consensus::Election {
+        epoch_seed: [0u8; 32],
+        epoch_length_blocks: 0,
+        xor_asset_definition_id: [0u8; 16],
+        max_validators: 0,
+        min_self_bond: quantity::Quantity { magnitude: [0u8; 64], scale: 0 },
+        min_nomination_bond: quantity::Quantity { magnitude: [0u8; 64], scale: 0 },
+        finality_margin_blocks: 0,
+        evidence_horizon_blocks: 0,
+        activation_lag_blocks: 0,
+        slashing_delay_blocks: 0,
+    },
+};
+
+example npos_context(FOUR, LAYOUT, 0, [1u8; 32]) == None;
+example npos_context(FOUR, LAYOUT, 0, [1u8; 32]) != Some([0u8; 32]);
+example permissioned_context(UNSET_NETWORK, LAYOUT) == None;
+example permissioned_context(UNSET_NETWORK, LAYOUT) != Some([0u8; 32]);
+example global(FOUR, DATASPACE) == None;
+example global(FOUR, DATASPACE) != Some(GlobalEpoch { context: [0u8; 32], last_height: 0 });
+example encode_global(FOUR, DATASPACE, [0u8; 4] => [0u8; 4]) == None;
+example encode_global(FOUR, DATASPACE, [0u8; 4] => [0u8; 4]) != Some(EncodedGlobal {
+    payload: payload::Span { start: 0, end: 0 }, last_height: 0 });

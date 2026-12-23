@@ -13,10 +13,13 @@ fn insert(r: &mut Roster, key: &[u8; 48], pop: &[u8; 96]) -> bool {
     let mut at: usize = 0;
     let mut selected = false;
     while at < r.count && !selected
+        invariant r.count < 31 && at <= r.count
+        invariant selected ==> at < r.count
         decreases 2 * (r.count - at) + if selected { 0 } else { 1 }
     {
         let mut i: usize = 0;
         while i < 48 && r.keys[48 * at + i] == key[i]
+            invariant i <= 48 && at < r.count && r.count < 31
             decreases 48 - i
         {
             i += 1;
@@ -35,10 +38,12 @@ fn insert(r: &mut Roster, key: &[u8; 48], pop: &[u8; 96]) -> bool {
     }
     let mut seat = r.count;
     while seat > at
+        invariant at <= seat && seat <= r.count && r.count < 31
         decreases seat - at
     {
         let mut i: usize = 0;
         while i < 96
+            invariant i <= 96 && at < seat && seat <= r.count && r.count < 31
             decreases 96 - i
         {
             r.proofs[96 * seat + i] = r.proofs[96 * (seat - 1) + i];
@@ -51,6 +56,7 @@ fn insert(r: &mut Roster, key: &[u8; 48], pop: &[u8; 96]) -> bool {
     }
     let mut i: usize = 0;
     while i < 96
+        invariant i <= 96 && at <= r.count && r.count < 31
         decreases 96 - i
     {
         r.proofs[96 * at + i] = pop[i];
@@ -235,7 +241,9 @@ fn entry(wire: &[u8], row: Span, roster: &mut Roster, issuer: Option<[u8; 32]>) 
     done(&ops)
 }
 
-fn pinned(data: &[u8], used: usize, expected: [u8; 32]) -> bool {
+fn pinned(data: &[u8], used: usize, expected: [u8; 32]) -> bool
+    requires used <= data.len()
+{
     if used == data.len() {
         return sha2::digest(&data) == expected;
     }
@@ -243,10 +251,12 @@ fn pinned(data: &[u8], used: usize, expected: [u8; 32]) -> bool {
     let mut chunk = [0u8; 256];
     let mut at: usize = 0;
     while used - at >= chunk.len()
+        invariant at <= used && used <= data.len()
         decreases used - at
     {
         let mut i: usize = 0;
         while i < chunk.len()
+            invariant i <= chunk.len() && at + chunk.len() <= used && used <= data.len()
             decreases chunk.len() - i
         {
             chunk[i] = data[at + i];
@@ -256,6 +266,7 @@ fn pinned(data: &[u8], used: usize, expected: [u8; 32]) -> bool {
         at += chunk.len();
     }
     while at < used
+        invariant at <= used && used <= data.len()
         decreases used - at
     {
         let b = [data[at]];
@@ -301,13 +312,16 @@ fn signed_header(wire: &[u8], sigs: Span, key: &[u8; 32], identity: &[u8; 32]) -
     ed25519_dalek::verify_prime_order(&key, &bytes, &identity)
 }
 
-fn signed_entries(wire: &[u8], inputs: Span, root: [u8; 32]) -> bool {
+fn signed_entries(wire: &[u8], inputs: Span, root: [u8; 32]) -> bool
+    requires inputs.start <= inputs.end && inputs.end <= wire.len()
+{
     if root == [0u8; 32] {
         return false;
     }
     let mut entries = block_entries::start(Deployment { genesis: true, network: [0u8; 32] });
     let mut at = inputs.start;
     while at < inputs.end
+        invariant at <= inputs.end && inputs.end <= wire.len()
         decreases inputs.end - at
     {
         let accepted = block_entries::push(&mut entries, wire[at]);
@@ -324,7 +338,13 @@ fn inspect(
     used: usize,
     expected_sha256: [u8; 32],
     issuer: Option<[u8; 32]>,
-) -> Option<Roster> {
+) -> Option<Roster>
+    ensures match result {
+        Some(r) => 41 <= used && used <= wire.len() && used <= 8388608 && wire[0] == 1
+            && 4 <= r.count && r.count <= 31 && r.count % 3 == 1,
+        None => true,
+    }
+{
     if used > wire.len() || used < 41 || used > 8388608 || !pinned(&wire, used, expected_sha256) {
         return None;
     }

@@ -10,7 +10,14 @@ pub struct Roster {
 }
 /// Open an operator-pinned V1 genesis and verify the unique peer registrations and every proof.
 /// The SHA-256 pin covers the entire original file, including the version and Norito header.
-pub fn read(wire: &[u8], used: usize, expected_sha256: [u8; 32]) -> Option<Roster>;
+/// A successful read implies a complete V1 frame (version byte 1) of 41 bytes to 8 MiB
+/// within the buffer, and a roster of a Global production size (4 to 31 seats, 3f + 1).
+pub fn read(wire: &[u8], used: usize, expected_sha256: [u8; 32]) -> Option<Roster>
+    ensures match result {
+        Some(r) => 41 <= used && used <= wire.len() && used <= 8388608 && wire[0] == 1
+            && 4 <= r.count && r.count <= 31 && r.count % 3 == 1,
+        None => true,
+    };
 
 /// Also authenticate the sole index-zero block signature, all sole-authority genesis-domain
 /// transactions, and their ordered Merkle commitment under an independent Ed25519 signer.
@@ -19,4 +26,20 @@ pub fn read_issued(
     used: usize,
     expected_sha256: [u8; 32],
     signer: [u8; 32],
-) -> Option<Roster>;
+) -> Option<Roster>
+    ensures match result {
+        Some(r) => 41 <= used && used <= wire.len() && used <= 8388608 && wire[0] == 1
+            && 4 <= r.count && r.count <= 31 && r.count % 3 == 1,
+        None => true,
+    };
+
+// Construct the large key and proof buffers in the specification so their
+// representation stays compact inside Some.
+spec fn empty_roster() -> Roster {
+    Roster { header_hash: [0u8; 32], count: 0, keys: [0u8; 1488], proofs: [0u8; 2976] }
+}
+
+example read([1u8; 8], 8, [0u8; 32]) == None;
+example read([1u8; 8], 8, [0u8; 32]) != Some(empty_roster());
+example read_issued([1u8; 8], 8, [0u8; 32], [0u8; 32]) == None;
+example read_issued([1u8; 8], 8, [0u8; 32], [0u8; 32]) != Some(empty_roster());
